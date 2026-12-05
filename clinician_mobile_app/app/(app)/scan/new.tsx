@@ -236,6 +236,20 @@ export default function NewScan() {
               <Ionicons name={mode === m ? 'radio-button-on' : 'radio-button-off'} size={18} color={mode === m ? COLORS.primaryBright : COLORS.textMuted} />
             </Pressable>
           ))}
+          {/* UI preview only: Fusion is not wired to the server yet, so this row cannot be selected. */}
+          <Pressable
+            disabled
+            accessibilityRole="button"
+            accessibilityState={{ disabled: true }}
+            style={[styles.mode, { opacity: 0.6 }]}
+            accessibilityLabel="Fusion AI, preview, not running yet">
+            <Ionicons name="git-merge-outline" size={22} color={COLORS.textMuted} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.modeTitle}>Fusion AI · preview</Text>
+              <Text style={styles.modeText}>Crop classifier with bone age and sex · not running yet</Text>
+            </View>
+            <Ionicons name="time-outline" size={18} color={COLORS.textMuted} />
+          </Pressable>
         </View>
       </Card>
 

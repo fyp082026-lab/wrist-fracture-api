@@ -228,8 +228,8 @@ describe('analysis modes', () => {
     expect(toAnalysisMode('fusion')).toBe('both');
   });
 
-  it('offers only fracture and bone age on New scan, defaulting to fracture', () => {
-    expect(SCAN_MODE_CHOICES).toEqual(['fracture', 'bone_age']);
+  it('offers fracture, bone age and both on New scan, defaulting to fracture', () => {
+    expect(SCAN_MODE_CHOICES).toEqual(['fracture', 'bone_age', 'both']);
     expect(NEW_SCAN_DEFAULT_MODE).toBe('fracture');
   });
 
