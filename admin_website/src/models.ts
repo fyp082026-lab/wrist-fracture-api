@@ -8,7 +8,7 @@
  * and AiModel.tsx (the content of each AI model page).
  */
 
-export type ModelId = 'fracture' | 'bone_age';
+export type ModelId = 'fracture' | 'bone_age' | 'fusion';
 
 export interface Metric {
   label: string;
@@ -138,6 +138,49 @@ export const MODELS: Record<ModelId, ModelCard> = {
       },
     ],
   },
+
+  fusion: {
+    id: 'fusion',
+    name: 'Fusion AI',
+    module: 'Module D',
+    architecture: 'EfficientNet-B0 crop classifier + bone age and sex (late fusion)',
+    purpose: 'Labels each fracture box found by the fracture model as physeal (growth plate), metaphyseal or shaft, using the bone age and sex.',
+    dataset: 'GRAZPEDWRI-DX fracture boxes whose radiograph has exactly one AO class (physeal E, metaphyseal M, shaft D). Split by patient, as for the fracture model.',
+    training: [
+      'Crops: each fracture box plus 15% padding, resized to 224 px; 16-bit radiographs are scaled to 0-255 before cropping.',
+      'Training split: 9,375 crops. Validation split: 2,640 crops (physeal 344, metaphyseal 2,231, shaft 65).',
+      'Class weights against the imbalance; 5 epochs, AdamW, learning rate 3e-4. Bone age and sex are joined to the image features.',
+      'Status: the code is in place, but the trained weights are not yet deployed on the server, so the app cannot run this model.',
+    ],
+    metricsTitle: 'Results on the validation split (2,640 crops, one training run)',
+    metrics: [
+      { label: 'Accuracy', value: '88.5%', sub: 'of all crops' },
+      { label: 'Macro F1', value: '0.719', sub: 'average over the 3 classes' },
+      { label: 'Physeal F1', value: '0.801', sub: 'recall 97.4%, precision 68.1%' },
+      { label: 'Metaphyseal F1', value: '0.928', sub: 'recall 87.4%, precision 98.8%' },
+    ],
+    breakdownTitle: 'Per class (validation split)',
+    breakdown: [
+      { label: 'Shaft', value: 'F1 0.427', note: 'recall 78.5%, precision 29.3% (only 65 crops: treat as unreliable)' },
+      { label: 'Physeal', value: 'F1 0.801', note: '344 crops' },
+      { label: 'Metaphyseal', value: 'F1 0.928', note: '2,231 crops' },
+    ],
+    limitations: [
+      'One training run, one random seed, and results on the validation split, not a separate test set.',
+      'Very few shaft crops (201 in training), so shaft results are unstable.',
+      'Not compared with a crop-only baseline yet; the comparison is still to be run.',
+    ],
+    suggestions: [
+      {
+        title: 'Do not use the shaft label yet',
+        body: 'Most "shaft" labels are wrong (precision 29%). Show it as a suggestion only, with a doctor\'s review, until the class has more examples.',
+      },
+      {
+        title: 'Compare with the crop-only model first',
+        body: 'Run the same training without bone age and sex. Only keep bone age and sex in the model if it clearly helps.',
+      },
+    ],
+  },
 };
 
-export const MODEL_ORDER: ModelId[] = ['fracture', 'bone_age'];
+export const MODEL_ORDER: ModelId[] = ['fracture', 'bone_age', 'fusion'];

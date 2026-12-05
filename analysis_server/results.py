@@ -19,23 +19,28 @@ def _clamp01(v):
     return min(1.0, max(0.0, float(v)))
 
 
-def normalize_boxes(raw, width, height):
+def normalize_boxes(raw, width, height, fusion=None):
     """raw = [(confidence, x1, y1, x2, y2), ...] in pixels -> detections, top confidence.
 
-    Input: boxes from inference.detect_fractures() and the image size.
+    Input: boxes from inference.detect_fractures(), the image size, and (Fusion mode
+    only) one fusion dict per box from fusion.predict_boxes() in the same order.
     Result goes to: build_result(). Boxes become fractions of the image (0..1) so
     the app can draw them at any screen size; sorted most confident first.
     """
     detections = []
-    for conf, x1, y1, x2, y2 in raw:
+    for i, (conf, x1, y1, x2, y2) in enumerate(raw):
         box = [_clamp01(x1 / width), _clamp01(y1 / height), _clamp01(x2 / width), _clamp01(y2 / height)]
         if box[2] <= box[0] or box[3] <= box[1]:
             continue  # zero-size box: nothing to draw
-        detections.append({
+        det = {
             "label": "Fracture",
             "confidence": round(_clamp01(conf), 4),
             "box_normalized": [round(v, 6) for v in box],
-        })
+        }
+        if fusion is not None:
+            det["label"] = FUSION_LABEL[fusion[i]["fusion_class"]]
+            det["fusion_probabilities"] = fusion[i]["probabilities"]
+        detections.append(det)
     detections.sort(key=lambda d: d["confidence"], reverse=True)
     top = detections[0]["confidence"] if detections else None
     return detections, top
@@ -68,23 +73,29 @@ def fmt_months(months):
 
 # Which models run for each analysis mode. Read by main.py /analyze and build_result().
 MODES = {
-    "fracture": {"fracture": True, "bone_age": False},
-    "bone_age": {"fracture": False, "bone_age": True},
-    "both": {"fracture": True, "bone_age": True},
+    "fracture": {"fracture": True, "bone_age": False, "fusion": False},
+    "bone_age": {"fracture": False, "bone_age": True, "fusion": False},
+    "both": {"fracture": True, "bone_age": True, "fusion": False},
+    # Fusion AI labels each fracture box with its AO segment, using bone age and sex.
+    "fusion": {"fracture": True, "bone_age": True, "fusion": True},
 }
 
+# Display labels for the Fusion classes (training/fusion/labels.py: E, M, D segments).
+FUSION_LABEL = {"physeal": "Physeal", "metaphyseal": "Metaphyseal", "shaft": "Shaft"}
 
-def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months, mode="both"):
+
+def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months, mode="both", fusion=None):
     """Returns (row for analysis_results, API response).
 
     raw_boxes is None when fracture detection was not run (mode "bone_age"):
     fracture_detected is then None, meaning "not checked", never "no fracture".
+    fusion is the list from fusion.predict_boxes() (Fusion mode only, else None).
 
     Result goes to: main.py /analyze. `payload` is saved to the analysis_results
     table; `response` (payload + readable ages + status) is returned to the app.
     """
     ran_fracture = raw_boxes is not None
-    detections, top = normalize_boxes(raw_boxes or [], width, height)
+    detections, top = normalize_boxes(raw_boxes or [], width, height, fusion if MODES[mode]["fusion"] else None)
     age = safe_bone_age(bone_age) if MODES[mode]["bone_age"] else None
     payload = {
         "scan_id": scan_id,
@@ -97,6 +108,8 @@ def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months
         "grad_cam_path": None,
         "clinical_disclaimer": DISCLAIMER,
     }
+    if MODES[mode]["fusion"]:
+        payload["fusion_classes"] = [f["fusion_class"] for f in (fusion or [])]
     response = {
         **payload,
         "status": "completed",

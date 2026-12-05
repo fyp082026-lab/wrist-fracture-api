@@ -15,17 +15,20 @@ export function AiModel({ id, tick }: { id: ModelId; tick: number }) {
   const card = MODELS[id];
   const [stats, setStats] = useState<ModelStats | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<ScanFilter>({ model: id });
+  // Fusion AI has no scan filter yet (the server has no Fusion stats), so it gets none.
+  const modelFilter = id === 'fusion' ? undefined : id;
+  const [filter, setFilter] = useState<ScanFilter>({ model: modelFilter });
 
   // Switching to another model: reset the scan filter and clear the old numbers.
   useEffect(() => {
-    setFilter({ model: id });
+    setFilter({ model: modelFilter });
     setStats(null);
     setError(null);
   }, [id]);
 
   // Load the live numbers. Reloads on Refresh (`tick`).
   useEffect(() => {
+    if (id === 'fusion') return; // no live numbers for Fusion AI yet (no server stats)
     let live = true;
     api.modelStats(id).then(
       (s) => live && setStats(s),
@@ -33,6 +36,23 @@ export function AiModel({ id, tick }: { id: ModelId; tick: number }) {
     );
     return () => { live = false; };
   }, [id, tick]);
+
+  // Fusion AI: training results only (no live scan stats, no scan list yet).
+  if (id === 'fusion') {
+    return (
+      <div className="model-page">
+        <Overview card={card} />
+        <section className="card">
+          <h2>{card.metricsTitle}</h2>
+          <div className="grid-tiles">
+            {card.metrics.map((m) => (
+              <Tile key={m.label} label={m.label} value={m.value} sub={m.sub} />
+            ))}
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="model-page">

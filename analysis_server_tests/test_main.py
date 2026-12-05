@@ -35,6 +35,11 @@ def load_app(monkeypatch, get_user):
         table=lambda name: Q([{"id": k, "role": v} for k, v in PROFILES.items()] if name == "profiles" else []),
     )
     monkeypatch.setattr(sb_mod, "create_client", lambda *_a, **_k: fake)
+    # No AI models in tests, even when the weights sit in models/ on this machine:
+    # main.py then runs as on a machine without torch (inference and fusion are None).
+    import analysis_server
+    monkeypatch.setattr(analysis_server, "inference", None, raising=False)
+    monkeypatch.setattr(analysis_server, "fusion", None, raising=False)
     import analysis_server.main as main
     return importlib.reload(main)
 
@@ -140,7 +145,7 @@ def test_each_mode_runs_only_its_models(monkeypatch):
 
 def test_unknown_mode_is_rejected(monkeypatch):
     c, _, calls = fake_analysis_app(monkeypatch)
-    assert analyze(c, "fusion").status_code == 422 and calls == []
+    assert analyze(c, "nonsense").status_code == 422 and calls == []
 
 
 def test_saved_result_is_returned_even_if_status_update_fails(monkeypatch):

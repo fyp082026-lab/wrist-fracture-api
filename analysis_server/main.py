@@ -49,6 +49,14 @@ except Exception as e:  # tests and machines without the ML packages
     inference_error = f"{type(e).__name__}: {e}"
     print("AI models not loaded:", inference_error, flush=True)
 
+# Fusion AI (bone-age-aware fracture classifier). Loaded separately so the other
+# models keep working if it fails; without its weights /analyze refuses fusion mode.
+try:
+    from analysis_server import fusion
+except Exception as e:
+    fusion = None
+    print("Fusion AI not loaded:", f"{type(e).__name__}: {e}", flush=True)
+
 
 # Smaller images (thumbnails, screenshots) lack the bone detail the models need.
 MIN_SHORT_EDGE_PX = 512
@@ -73,9 +81,10 @@ class AnalyzeRequest(BaseModel):
     image_path: str
     patient_age_months: int = 84
     patient_sex: str = "M"
-    # fracture = YOLOv8 only, bone_age = EfficientNet only, both = both models.
+    # fracture = YOLOv8 only, bone_age = EfficientNet only, both = both models,
+    # fusion = YOLOv8 boxes + EfficientNet bone age + Fusion AI labels per box.
     # Older app versions do not send it and get both.
-    analysis_mode: Literal["fracture", "bone_age", "both"] = "both"
+    analysis_mode: Literal["fracture", "bone_age", "both", "fusion"] = "both"
 
 
 def verify_token(authorization: str = Header(...)):
@@ -122,12 +131,14 @@ def health():
     supabase_error = supabase_probe.status()
     models = inference.status() if inference else {"device": None, "bone_age_model": False, "bone_age_error": inference_error}
     ready = supabase_error is None and inference is not None
+    fusion_status = fusion.status() if fusion else {"fusion_model": False, "fusion_error": "fusion module not loaded"}
     return {
         "status": "ready" if ready else "degraded",
         "supabase": "ok" if supabase_error is None else "error",
         "supabase_error": supabase_error,
         "models": "ok" if inference is not None else "error",
         **models,
+        **fusion_status,
     }
 
 
@@ -160,6 +171,11 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
     run = MODES[req.analysis_mode]
     if req.analysis_mode == "bone_age" and inference.bone_model is None:
         raise HTTPException(503, "The bone age model is not available on this server")
+    if req.analysis_mode == "fusion":
+        if fusion is None or fusion.fusion_model is None:
+            raise HTTPException(503, "The Fusion AI model is not trained yet, so it cannot run on this server")
+        if inference.bone_model is None:
+            raise HTTPException(503, "Fusion AI needs the bone age model, which is not available on this server")
     # Ownership checks (the service role key bypasses RLS, so we must check ourselves)
     if not req.image_path.startswith(f"{user.id}/"):
         raise HTTPException(403, "Not your image")
@@ -191,11 +207,17 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
             inference.predict_bone_age(image, req.patient_sex)
             if run["bone_age"] and inference.bone_model is not None else None
         )
+        # Fusion labels each fracture box (same order as raw_boxes) using bone age and sex.
+        fusion_results = (
+            fusion.predict_boxes(image, req.patient_sex, bone_age, raw_boxes)
+            if run["fusion"] else None
+        )
 
         # STEP 5 - shape the raw numbers: `payload` is saved to the database,
         # `response` is sent back to the mobile app.
         payload, response = build_result(
-            req.scan_id, raw_boxes, w, h, bone_age, req.patient_age_months, req.analysis_mode
+            req.scan_id, raw_boxes, w, h, bone_age, req.patient_age_months, req.analysis_mode,
+            fusion=fusion_results,
         )
         # Also fill the table's original columns (user_id, fracture_confidence).
         row = {**payload, "user_id": user.id, "fracture_confidence": payload["confidence"]}
