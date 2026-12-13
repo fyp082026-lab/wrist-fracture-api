@@ -11,7 +11,7 @@ const CHUNK_SIZE = 1800; // Safe threshold well below 2048-byte limit
  *
  * FLOW: supabase.ts hands this object to the Supabase client, which calls
  * getItem / setItem / removeItem to read, save and delete the sign-in session.
- * This is what keeps a clinician signed in after closing the app.
+ * This is what keeps a user signed in after closing the app.
  */
 export const secureStorageAdapter = {
   // Read a saved value (joins the chunks back together). Result goes to: the Supabase client.
