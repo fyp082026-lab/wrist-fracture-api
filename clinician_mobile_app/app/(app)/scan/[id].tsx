@@ -11,7 +11,7 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SPACING } from '@/design_theme/theme';
-import { Banner, Button, Card, FindingChip, Header, Loading, Row, Screen, StatusChip, styles as ui } from '@/ui_components/ui';
+import { Banner, Button, Card, Chip, FindingChip, Header, Loading, Row, Screen, StatusChip, styles as ui } from '@/ui_components/ui';
 import { XrayView } from '@/ui_components/XrayView';
 import {
   ANALYSIS_MODE_INFO,
@@ -20,6 +20,7 @@ import {
   formatAgeMonths,
   runsBoneAge,
   runsFracture,
+  xrayWarningFrom,
 } from '@/app_logic/contract';
 import { formatFullScanDate } from '@/app_logic/format';
 import { getScanRecord, type ScanRecord } from '@/app_logic/records';
@@ -74,6 +75,7 @@ export default function ScanResult() {
   const r = record.result;
   const p = record.patient;
   const boneAge = r?.bone_age_months;
+  const xrayWarning = xrayWarningFrom(r?.clinical_disclaimer);
   const ageDiff = boneAge != null && p ? Math.round(boneAge - p.age_months) : null;
 
   return (
@@ -89,15 +91,27 @@ export default function ScanResult() {
             <Text style={ui.label}>FRACTURE DETECTION · {ANALYSIS_MODE_INFO.fracture.model.toUpperCase()}</Text>
             {runsFracture(r.analysis_mode) ? (
               <>
-                <FindingChip fracture={r.fracture_detected} confidence={r.confidence} />
-                <Text style={ui.body}>
-                  {r.fracture_detected
-                    ? `The model suggests ${r.detections.length} possible fracture region${r.detections.length === 1 ? '' : 's'}, highlighted on the image.`
-                    : 'The model did not suggest a fracture on this image.'}
-                </Text>
-                {bandEvidence(r.fracture_detected, r.confidence) ? (
-                  <Text style={ui.body}>{bandEvidence(r.fracture_detected, r.confidence)}</Text>
-                ) : null}
+                {xrayWarning ? (
+                  <>
+                    <Banner kind="warning" message={`Check this image. ${xrayWarning}`} />
+                    <Chip label="Check this image" icon="help-circle-outline" tone="neutral" />
+                    <Text style={ui.body}>
+                      The model&apos;s answer is not reliable for an image that may not be a wrist X-ray, so no finding is shown.
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <FindingChip fracture={r.fracture_detected} confidence={r.confidence} />
+                    <Text style={ui.body}>
+                      {r.fracture_detected
+                        ? `The model suggests ${r.detections.length} possible fracture region${r.detections.length === 1 ? '' : 's'}, highlighted on the image.`
+                        : 'The model did not suggest a fracture on this image.'}
+                    </Text>
+                    {bandEvidence(r.fracture_detected, r.confidence) ? (
+                      <Text style={ui.body}>{bandEvidence(r.fracture_detected, r.confidence)}</Text>
+                    ) : null}
+                  </>
+                )}
                 <Row label="Top confidence" value={r.confidence != null ? `${Math.round(r.confidence * 100)}%` : 'Not available'} />
               </>
             ) : (

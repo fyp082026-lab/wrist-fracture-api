@@ -378,6 +378,18 @@ export function deriveFindingStatus(
     : 'fracture_detected';
 }
 
+/** The sentence the server adds to the disclaimer when an upload may not be a wrist X-ray,
+ * for example "Warning: this image may not be a wrist X-ray (the image is in colour). Check the image
+ * before relying on this result." Returns that sentence, or null when there is no warning.
+ * Result goes to: the result screen (app/(app)/scan/[id].tsx), which swaps the badge for a check note. */
+export const XRAY_WARNING_PATTERN = /Warning: this image may not be a wrist X-ray[^]*?result\./;
+
+export function xrayWarningFrom(disclaimer: string | null | undefined): string | null {
+  if (!disclaimer) return null;
+  const match = XRAY_WARNING_PATTERN.exec(disclaimer);
+  return match ? match[0] : null;
+}
+
 /** The evidence sentence for a fracture finding, e.g. "98 out of 100 ... were real fractures".
  * Returns null when there is no finding or no confidence to place it in a band.
  * Result goes to: the result screen (app/(app)/scan/[id].tsx), under the finding chip. */
