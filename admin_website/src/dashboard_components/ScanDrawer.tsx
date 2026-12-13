@@ -6,7 +6,7 @@
  * and the patient details are shown here. onClose tells Scans.tsx to hide it.
  */
 import { useEffect, useState } from 'react';
-import { MODE_LABEL, api, formatDate, formatMonths, runsBoneAge, runsFracture, type ScanDetail } from '../api';
+import { FRACTURE_TYPE_NAMES, MODE_LABEL, api, formatDate, formatMonths, runsBoneAge, runsFracture, type ScanDetail } from '../api';
 import { FindingPill, StatusPill } from './Pills';
 
 const DEFAULT_DISCLAIMER = 'AI-assisted finding. Decision support only, not a diagnosis.';
@@ -76,6 +76,12 @@ export function ScanDrawer({ scanId, onClose }: { scanId: string; onClose: () =>
             {runsFracture(mode) ? (
               <dl className="kv">
                 <dt>AI-assisted finding</dt><dd><FindingPill fracture={r?.fracture_detected ?? null} confidence={r?.confidence ?? null} /></dd>
+                {r?.fracture_detected === true ? (
+                  <>
+                    <dt>Fracture type (Fusion AI estimate)</dt>
+                    <dd>{r.fracture_type ? FRACTURE_TYPE_NAMES[r.fracture_type] : 'Not available for this scan'}</dd>
+                  </>
+                ) : null}
                 <dt>Regions found</dt><dd className="num">{r ? (r.detections ?? []).length : 'Not available'}</dd>
                 <dt>Top confidence</dt><dd className="num">{r?.confidence != null ? `${Math.round(r.confidence * 100)}%` : 'Not available'}</dd>
               </dl>

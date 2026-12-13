@@ -8,7 +8,7 @@
  * and AiModel.tsx (the content of each AI model page).
  */
 
-export type ModelId = 'fracture' | 'bone_age';
+export type ModelId = 'fracture' | 'bone_age' | 'fusion';
 
 export interface Metric {
   label: string;
@@ -64,7 +64,7 @@ export const MODELS: Record<ModelId, ModelCard> = {
     ],
     limitations: [
       'Trained on one hospital\'s images (Graz). Performance on other hospitals\' X-ray machines is not measured yet.',
-      'It finds where a fracture may be, not what kind (physeal, metaphyseal or shaft); that is Module D.',
+      'It finds where a fracture may be. The fracture type (physeal, metaphyseal or shaft) comes from Fusion AI, which is a separate model with its own limits (see the Fusion AI page).',
     ],
     suggestions: [
       {
@@ -138,6 +138,51 @@ export const MODELS: Record<ModelId, ModelCard> = {
       },
     ],
   },
+  fusion: {
+    id: 'fusion',
+    name: 'Fusion AI (fracture type)',
+    module: 'Module D',
+    architecture: 'EfficientNet-B0 crop classifier, with bone age and sex as extra inputs',
+    purpose: 'For each fracture box, estimates the type: physeal (growth plate), metaphyseal or shaft. It is shown as an AI estimate only.',
+    dataset: 'GRAZPEDWRI-DX: the fracture boxes of each X-ray, cropped with 15% padding and resized to 224 px. The type comes from the AO/OTA code of the radiograph (only X-rays with one fracture type are used).',
+    training: [
+      'Trained from crops of ground-truth boxes, on the same patient split as the fracture model (train 9,375 crops, validation 2,640).',
+      '5 epochs on a CPU, class-weighted loss for the imbalance (shaft has very few crops).',
+      'Inputs: the crop, the bone age (months) and the sex. The server uses the bone age from the bone age model, so the fracture type needs "both" mode.',
+    ],
+    metricsTitle: 'Validation set (2,640 crops). Not yet measured on the test set or on the boxes the app really finds.',
+    metrics: [
+      { label: 'Accuracy', value: '88.5%', sub: 'all three types' },
+      { label: 'Macro F1', value: '0.72', sub: 'average over the three types' },
+      { label: 'Physeal', value: 'recall 97%', sub: 'precision 68% (344 crops)' },
+      { label: 'Metaphyseal', value: 'recall 87%', sub: 'precision 99% (2,231 crops)' },
+    ],
+    breakdownTitle: 'Shaft (the weakest type)',
+    breakdown: [
+      { label: 'Recall', value: '79%', note: 'of shaft crops found' },
+      { label: 'Precision', value: '29%', note: 'of "shaft" calls were right: most are other types' },
+      { label: 'Crops', value: '65', note: 'in the validation set only: too few for a firm conclusion' },
+    ],
+    limitations: [
+      'Estimates the type of the box it is given, not whether there is a fracture. It only runs on boxes the fracture model found.',
+      'Trained on ground-truth boxes; the app passes boxes from the fracture model, which can be placed differently. This has not been measured yet.',
+      'Shaft calls are unreliable (29% precision). Treat the type as a hint, not a finding.',
+    ],
+    suggestions: [
+      {
+        title: 'Read the type as a hint',
+        body: 'The type is shown as an AI estimate. Confirm it on the image before using it for any decision.',
+      },
+      {
+        title: 'Expect shaft calls to be wrong often',
+        body: 'Only 65 shaft crops were checked, and 7 of 10 "shaft" calls were other types. Physeal and metaphyseal are more reliable.',
+      },
+      {
+        title: 'Measure it before trusting it',
+        body: 'Next steps: test on the held-out test set, and on the boxes the app actually finds, before the type is relied on.',
+      },
+    ],
+  },
 };
 
-export const MODEL_ORDER: ModelId[] = ['fracture', 'bone_age'];
+export const MODEL_ORDER: ModelId[] = ['fracture', 'bone_age', 'fusion'];

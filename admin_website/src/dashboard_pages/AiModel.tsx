@@ -15,11 +15,11 @@ export function AiModel({ id, tick }: { id: ModelId; tick: number }) {
   const card = MODELS[id];
   const [stats, setStats] = useState<ModelStats | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<ScanFilter>({ model: id });
+  const [filter, setFilter] = useState<ScanFilter>({ model: id === 'fusion' ? undefined : id });
 
   // Switching to another model: reset the scan filter and clear the old numbers.
   useEffect(() => {
-    setFilter({ model: id });
+    setFilter({ model: id === 'fusion' ? undefined : id });
     setStats(null);
     setError(null);
   }, [id]);
@@ -27,6 +27,7 @@ export function AiModel({ id, tick }: { id: ModelId; tick: number }) {
   // Load the live numbers. Reloads on Refresh (`tick`).
   useEffect(() => {
     let live = true;
+    if (id === 'fusion') return undefined; // no live numbers for Fusion AI yet
     api.modelStats(id).then(
       (s) => live && setStats(s),
       (e: Error) => live && setError(e.message)
@@ -86,7 +87,7 @@ export function AiModel({ id, tick }: { id: ModelId; tick: number }) {
         </section>
       </div>
 
-      {filter.model && <Scans tick={tick} filter={filter} onFilter={(f) => setFilter({ ...f, model: id })} />}
+      {filter.model && <Scans tick={tick} filter={filter} onFilter={(f) => setFilter({ ...f, model: id === 'fusion' ? undefined : id })} />}
     </div>
   );
 }

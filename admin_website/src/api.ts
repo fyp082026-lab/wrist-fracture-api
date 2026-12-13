@@ -67,7 +67,18 @@ export interface Detection {
   label: string;
   confidence: number;
   box_normalized: [number, number, number, number];
+  /** Fusion AI estimate for this box; absent when not run. */
+  fracture_type?: FractureType;
+  type_confidence?: number;
 }
+
+/** Fusion AI fracture types. Same names as the app and the database (contracts/fracture_classes.json). */
+export type FractureType = 'physeal' | 'metaphyseal' | 'shaft';
+export const FRACTURE_TYPE_NAMES: Record<FractureType, string> = {
+  physeal: 'Physeal (growth plate)',
+  metaphyseal: 'Metaphyseal',
+  shaft: 'Shaft (diaphyseal)',
+};
 
 /** Everything about one scan, as sent by GET /admin/api/scans/{id}. Shown by ScanDrawer.tsx. */
 export interface ScanDetail {
@@ -81,6 +92,8 @@ export interface ScanDetail {
     fracture_confidence?: number | null;
     detections: Detection[] | null;
     bone_age_months: number | null;
+    /** Fusion AI estimate for the most confident box; null when not run. */
+    fracture_type?: FractureType | null;
     clinical_disclaimer: string | null;
     created_at: string;
   } | null;
