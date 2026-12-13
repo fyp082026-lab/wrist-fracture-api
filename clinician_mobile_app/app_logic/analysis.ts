@@ -343,16 +343,14 @@ async function ensureScanRecord(
   const problem = validatePatient(patient.ageMonths, patient.sex);
   if (problem) throw new AnalysisServiceError('invalid_input', problem);
 
-  const patientCode = patient.code?.trim() || `P-${Math.floor(1000 + Math.random() * 9000)}`;
   const { data: patientRow, error: patientError } = await supabase
     .from('patients')
     .insert({
       user_id: userId,
-      patient_code: patientCode,
       age_months: patient.ageMonths,
       sex: patient.sex,
     })
-    .select('id')
+    .select('id, patient_code')
     .single();
   if (patientError || !patientRow) throw dbFailure(patientError, MESSAGES.recordFailed);
 
@@ -375,7 +373,7 @@ async function ensureScanRecord(
     throw dbFailure(scanError, MESSAGES.recordFailed);
   }
 
-  return { status: 'uploaded', imagePath, patient: { ...patient, code: patientCode }, mode };
+  return { status: 'uploaded', imagePath, patient: { ...patient, code: patientRow.patient_code }, mode };
 }
 
 /** Is the X-ray already in the storage bucket? Result goes to: ensureImageUploaded() (skip a second upload). */

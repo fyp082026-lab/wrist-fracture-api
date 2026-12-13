@@ -2,7 +2,7 @@
  * Scan form ("New scan") — where a scan starts.
  *
  * FLOW: 1. pick() takes or chooses an X-ray and checks it (imageIntake.checkPickedAsset)
- *       2. the user enters patient code, age and sex, and chooses the AI model(s)
+ *       2. the user enters age and sex, and chooses the AI model(s)
  *       3. analyze() validates the form and calls analysis.runAnalysisPipeline(),
  *          which uploads the image and asks the server to analyse it
  *       4. on success the app opens the result screen: scan/[id].tsx
@@ -51,7 +51,6 @@ const MODE_ICON: Record<AnalysisMode, keyof typeof Ionicons.glyphMap> = {
 export default function NewScan() {
   const router = useRouter();
   const [imageUri, setImageUri] = useState<string | null>(null);
-  const [code, setCode] = useState('');
   const [years, setYears] = useState('');
   const [months, setMonths] = useState('');
   const [sex, setSex] = useState<PatientSex | null>(null);
@@ -126,7 +125,7 @@ export default function NewScan() {
       const result = await runAnalysisPipeline({
         scanId: scanId.current,
         imageUri,
-        patient: { ageMonths, sex: sex!, code: code.trim() || undefined },
+        patient: { ageMonths, sex: sex! },
         mode,
         onProgress: (s) => setStage(s),
         signal: abort.current.signal,
@@ -180,7 +179,6 @@ export default function NewScan() {
 
       <Card style={{ marginBottom: SPACING.lg }}>
         <Text style={[ui.h2, { marginBottom: SPACING.md }]}>2 · Patient</Text>
-        <TextField label="Patient code (optional, no names)" placeholder="e.g. P-0042" value={code} onChangeText={setCode} autoCapitalize="characters" editable={!busy} />
         <View style={styles.pickRow}>
           <View style={{ flex: 1 }}>
             <TextField label="Age: years" placeholder="0" keyboardType="number-pad" maxLength={2} value={years} onChangeText={(t) => setYears(t.replace(/\D/g, ''))} editable={!busy} />
