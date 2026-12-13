@@ -21,6 +21,10 @@ class Q:
     def limit(self, _n):
         return self
 
+    def in_(self, col, values):
+        self.rows = [r for r in self.rows if r.get(col) in values]
+        return self
+
     def execute(self):
         return SimpleNamespace(data=self.rows)
 
@@ -96,25 +100,41 @@ class Table(Q):
         return self
 
 
-def fake_analysis_app(monkeypatch, reject_status=(), size=(600, 800)):
-    """App with a fake database, storage and models; returns (client, db, calls)."""
+def fake_analysis_app(monkeypatch, reject_status=(), size=(600, 800), scan_status="uploaded",
+                      patient=None, bone_loaded=True, yolo_error=None):
+    """App with a fake database, storage and models; returns (client, db, calls).
+    db["downloads"] lists the storage paths that were downloaded."""
     import io
     from PIL import Image
     main = load_app(monkeypatch, tokens)
+    patient = patient or {"id": "p1", "user_id": "u1", "age_months": 96, "sex": "M"}
     db = {"profiles": [{"id": k, "role": v} for k, v in PROFILES.items()],
-          "scans": [{"id": "s1", "user_id": "u1"}], "writes": [], "reject_status": set(reject_status)}
+          "scans": [{"id": "s1", "user_id": "u1", "image_path": "u1/s1.jpg",
+                     "patient_id": patient["id"], "status": scan_status}],
+          "patients": [patient],
+          "writes": [], "downloads": [], "reject_status": set(reject_status)}
     calls = []
     png = io.BytesIO()
     Image.new("RGB", size).save(png, "PNG")
+
+    def download(path):
+        db["downloads"].append(path)
+        return png.getvalue()
+
+    def detect(_img):
+        if yolo_error:
+            raise RuntimeError(yolo_error)
+        return calls.append("yolo") or [(0.9, 10, 10, 50, 40)]
+
     monkeypatch.setattr(main, "supabase", SimpleNamespace(
         auth=main.supabase.auth,
         table=lambda name: Table(name, db),
-        storage=SimpleNamespace(from_=lambda _b: SimpleNamespace(download=lambda _p: png.getvalue())),
+        storage=SimpleNamespace(from_=lambda _b: SimpleNamespace(download=download)),
     ))
     monkeypatch.setattr(main, "inference", SimpleNamespace(
-        detect_fractures=lambda _img: calls.append("yolo") or [(0.9, 10, 10, 50, 40)],
+        detect_fractures=detect,
         predict_bone_age=lambda _img, _sex: calls.append("bone") or 97.4,
-        bone_model=object()))
+        bone_model=object() if bone_loaded else None))
     return TestClient(main.app), db, calls
 
 
@@ -160,3 +180,47 @@ def test_too_small_image_is_refused_before_any_model_runs(monkeypatch):
     assert calls == []
     assert ("scans", {"status": "failed"}) in db["writes"]
     assert not any(t == "analysis_results" for t, _ in db["writes"])
+
+
+def test_stored_image_path_and_patient_come_from_the_database(monkeypatch):
+    c, db, calls = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 120, "sex": "F"})
+    r = c.post("/analyze", json={"scan_id": "s1", "image_path": "u1/s1.jpg", "patient_age_months": 30, "patient_sex": "M"},
+               headers={"Authorization": "Bearer user-token"})
+    assert r.status_code == 200, r.text
+    assert db["downloads"] == ["u1/s1.jpg"]
+    assert r.json()["chronological_age_formatted"].startswith("10y")
+
+
+def test_invalid_patient_sex_is_422_and_nothing_runs(monkeypatch):
+    c, db, calls = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 96, "sex": "X"})
+    r = analyze(c)
+    assert r.status_code == 422 and calls == []
+    assert ("scans", {"status": "analyzing", "analysis_mode": "both"}) not in db["writes"]
+
+
+def test_missing_bone_age_model_is_503_not_a_silent_skip(monkeypatch):
+    c, db, calls = fake_analysis_app(monkeypatch, bone_loaded=False)
+    assert analyze(c, "both").status_code == 503
+    assert analyze(c, "bone_age").status_code == 503
+    assert calls == [] and ("scans", {"status": "analyzing", "analysis_mode": "both"}) not in db["writes"]
+
+
+def test_scan_already_analysing_is_409_and_not_marked_failed(monkeypatch):
+    c, db, calls = fake_analysis_app(monkeypatch, scan_status="analyzing")
+    r = analyze(c)
+    assert r.status_code == 409 and calls == []
+    assert ("scans", {"status": "failed"}) not in db["writes"]
+
+
+def test_failed_scan_can_be_retried(monkeypatch):
+    c, db, calls = fake_analysis_app(monkeypatch, scan_status="failed")
+    assert analyze(c).status_code == 200
+
+
+def test_internal_errors_return_a_fixed_message_and_mark_failed(monkeypatch):
+    c, db, calls = fake_analysis_app(monkeypatch, yolo_error="secret internal detail")
+    r = analyze(c)
+    assert r.status_code == 500
+    assert r.json()["detail"] == "Analysis failed. Please try again."
+    assert "secret internal detail" not in r.text
+    assert ("scans", {"status": "failed"}) in db["writes"]
