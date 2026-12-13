@@ -225,7 +225,8 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
         # STEP 5 - shape the raw numbers: `payload` is saved to the database,
         # `response` is sent back to the mobile app.
         payload, response = build_result(
-            req.scan_id, raw_boxes, w, h, bone_age, patient_row["age_months"], req.analysis_mode
+            req.scan_id, raw_boxes, w, h, bone_age, patient_row["age_months"], req.analysis_mode,
+            model_version=getattr(inference, "MODEL_VERSION", None),
         )
         # Also fill the table's original columns (user_id, fracture_confidence).
         row = {**payload, "user_id": user.id, "fracture_confidence": payload["confidence"]}

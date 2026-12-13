@@ -34,7 +34,7 @@ export const BAND_EVIDENCE = {
 /** Box edges this far past the image border are rounding noise and clamped. */
 export const BOX_TOLERANCE = 0.02;
 /** Bone age outside this range (months) is treated as unavailable. */
-export const BONE_AGE_RANGE = { min: 0, max: 300 };
+export const BONE_AGE_RANGE = { min: 12, max: 228 }; // months, the range the model was validated on
 
 export const DEFAULT_CLINICAL_DISCLAIMER =
   'AI-assisted finding. Decision support only, not a diagnosis.';

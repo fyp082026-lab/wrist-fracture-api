@@ -83,10 +83,14 @@ describe('parseAnalyzeResponse', () => {
     expect(parsed.detections[0].box_normalized).toEqual([0, 0.1, 1, 0.2]);
   });
 
-  it.each([-3.2, 301])('shows an implausible bone age (%s) as not available', (age) => {
+  it.each([-3.2, 11.9, 228.1, 301])('shows a bone age outside 12-228 months (%s) as not available', (age) => {
     const parsed = parseAnalyzeResponse({ ...valid, bone_age_months: age });
     expect(parsed.bone_age_months).toBeNull();
     expect(parsed.fracture_detected).toBe(true);
+  });
+
+  it.each([12, 228])('keeps a bone age at the range edge (%s)', (age) => {
+    expect(parseAnalyzeResponse({ ...valid, bone_age_months: age }).bone_age_months).toBe(age);
   });
 
   it.each([
