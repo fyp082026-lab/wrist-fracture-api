@@ -31,7 +31,7 @@ describe('authErrors validation & mapping', () => {
     });
 
     it('identifies Strong passwords', () => {
-      const res = evaluatePasswordStrength('Clinician#2026!');
+      const res = evaluatePasswordStrength('User#2026!');
       expect(res.hasMinLength).toBe(true);
       expect(res.hasSpecial).toBe(true);
       expect(res.label).toBe('Strong');
@@ -40,7 +40,7 @@ describe('authErrors validation & mapping', () => {
 
   describe('isValidEmail', () => {
     it('accepts valid email addresses', () => {
-      expect(isValidEmail('clinician@hospital.org')).toBe(true);
+      expect(isValidEmail('user@example.org')).toBe(true);
       expect(isValidEmail('user.name+tag@sub.domain.edu')).toBe(true);
     });
 

@@ -69,7 +69,7 @@ export const MODELS: Record<ModelId, ModelCard> = {
     suggestions: [
       {
         title: 'Use it as a screening aid',
-        body: 'It finds about 9 in 10 fractures, and false alarms are its main weakness. A doctor should always look at the boxes on the image before trusting a "fracture suggested" result.',
+        body: 'It finds about 9 in 10 fractures, and false alarms are its main weakness. The boxes on the image should always be checked before trusting a "fracture suggested" result.',
       },
       {
         title: 'Keep the 25% detection cut-off',
@@ -130,7 +130,7 @@ export const MODELS: Record<ModelId, ModelCard> = {
       },
       {
         title: 'A gap from real age is not always an error',
-        body: 'Bone age can genuinely differ from real age. A gap of more than about 2 years deserves a second look: wrong age or sex entered, wrong type of image, or a real growth difference for a doctor to assess.',
+        body: 'Bone age can genuinely differ from real age. A gap of more than about 2 years deserves a second look: wrong age or sex entered, wrong type of image, or a real growth difference that needs a closer look.',
       },
       {
         title: 'Be most careful between 5 and 10 years',

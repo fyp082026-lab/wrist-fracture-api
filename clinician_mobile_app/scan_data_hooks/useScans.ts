@@ -3,7 +3,7 @@ import { useFocusEffect } from 'expo-router';
 import { listScans, type ScanListItem } from '@/app_logic/records';
 
 /**
- * The clinician's scans, reloaded every time the screen gains focus.
+ * The user's scans, reloaded every time the screen gains focus.
  *
  * FLOW: app_logic/records.ts listScans() -> `items` -> the Home screen (recent
  * scans and counters) and the History screen (full list). `refresh` is wired to
