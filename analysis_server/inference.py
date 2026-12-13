@@ -65,6 +65,24 @@ class BoneAgeNet(nn.Module):
 # predict_bone_age() and checked by /analyze; bone_error is shown by /health.
 bone_model = None
 bone_error = None
+
+def _weights_fingerprint(paths):
+    """Short SHA-256 of each weights file, so every stored result says which weights made it."""
+    import hashlib
+    parts = []
+    for name, path in paths:
+        try:
+            h = hashlib.sha256()
+            with open(path, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+            parts.append(f"{name}:{h.hexdigest()[:12]}")
+        except OSError:
+            parts.append(f"{name}:missing")
+    return " ".join(parts)
+
+
+MODEL_VERSION = _weights_fingerprint([("yolo", YOLO_PATH), ("bone", BONE_PATH)])
 try:
     if os.path.exists(BONE_PATH):
         bone_model = BoneAgeNet()

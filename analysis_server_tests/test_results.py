@@ -33,7 +33,9 @@ def test_implausible_bone_age_is_reported_as_unavailable():
     assert safe_bone_age(400) is None
     assert safe_bone_age(float("nan")) is None
     assert safe_bone_age(None) is None
-    assert safe_bone_age(0) == 0.0
+    # outside the validated range (12-228 months): unavailable
+    assert safe_bone_age(0) is None and safe_bone_age(11.9) is None and safe_bone_age(240) is None
+    assert safe_bone_age(12) == 12.0 and safe_bone_age(228) == 228.0
     _, resp = build_result("s1", [], 10, 10, -3.2, 12)
     assert resp["bone_age_months"] is None and resp["bone_age_formatted"] is None
 
@@ -50,3 +52,15 @@ def test_bone_age_only_mode_never_claims_no_fracture():
     assert payload["fracture_detected"] is None  # not checked, not "no fracture"
     assert payload["detections"] == [] and payload["confidence"] is None
     assert payload["bone_age_months"] == 97.4
+
+
+def test_low_confidence_flag_and_model_version_are_stored():
+    from analysis_server.results import LOW_CONFIDENCE_THRESHOLD, build_result
+    assert LOW_CONFIDENCE_THRESHOLD == 0.65
+    payload, resp = build_result("s1", [(0.39, 10, 10, 50, 40)], 600, 800, 97.4, 96, "both", model_version="yolo:abc")
+    assert payload["low_confidence"] is True and resp["low_confidence"] is True
+    assert payload["model_version"] == "yolo:abc"
+    payload, _ = build_result("s1", [(0.9, 10, 10, 50, 40)], 600, 800, 97.4, 96, "both")
+    assert payload["low_confidence"] is False and payload["model_version"] is None
+    payload, _ = build_result("s1", [], 600, 800, 97.4, 96, "both")
+    assert payload["low_confidence"] is False  # no detections: nothing to flag

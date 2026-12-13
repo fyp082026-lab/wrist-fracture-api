@@ -2,7 +2,7 @@
 
 Values are made safe before they are stored, because the app rejects results
 it cannot trust: boxes are clamped to the image, degenerate boxes dropped, and
-a bone age outside 0-300 months is reported as unavailable.
+a bone age outside 12-228 months is reported as unavailable.
 
 FLOW: main.py /analyze calls build_result() with the raw model output ->
   build_result() uses normalize_boxes(), safe_bone_age() and fmt_months() ->
@@ -11,7 +11,10 @@ admin.py also uses fmt_months() for the admin website.
 """
 # Shown under every result in the app and the admin website.
 DISCLAIMER = "AI-assisted finding. Decision support only, not a diagnosis."
-BONE_AGE_MIN, BONE_AGE_MAX = 0.0, 300.0
+# Bone age is only reported inside the range the model was validated on (test ages 15-228 months).
+BONE_AGE_MIN, BONE_AGE_MAX = 12.0, 228.0
+# Fracture confidence below this is flagged, so the app can show a caution.
+LOW_CONFIDENCE_THRESHOLD = 0.65
 
 
 def _clamp01(v):
@@ -74,7 +77,7 @@ MODES = {
 }
 
 
-def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months, mode="both"):
+def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months, mode="both", model_version=None):
     """Returns (row for analysis_results, API response).
 
     raw_boxes is None when fracture detection was not run (mode "bone_age"):
@@ -92,6 +95,8 @@ def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months
         "fracture_detected": bool(detections) if ran_fracture else None,
         "fracture_type": None,  # no fracture-typing model yet
         "confidence": top,
+        "low_confidence": top is not None and top < LOW_CONFIDENCE_THRESHOLD,
+        "model_version": model_version,
         "detections": detections,
         "bone_age_months": age,
         "grad_cam_path": None,

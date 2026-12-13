@@ -12,6 +12,7 @@ FLOW OF ONE SCAN (who calls what, and where each result goes):
 The admin website reads the same saved rows through analysis_server/admin.py.
 """
 import io
+import logging
 import os
 import time
 
@@ -27,6 +28,8 @@ from analysis_server.results import MODES, build_result
 
 # The web server object. uvicorn (see Dockerfile) serves it; every @app.get /
 # @app.post below adds one URL to it.
+logger = logging.getLogger("analysis_server")
+
 app = FastAPI(title="PediaFracture API")
 
 # Supabase client with the service-role key (full database access, bypasses RLS).
@@ -54,6 +57,11 @@ except Exception as e:  # tests and machines without the ML packages
 MIN_SHORT_EDGE_PX = 512
 
 
+class ScanNotClaimable(Exception):
+    """Raised inside /analyze when the scan is not uploaded or failed (for example, a second
+    request arrived while the first is still running). Returned as HTTP 409."""
+
+
 class ImageTooSmall(Exception):
     """Raised inside /analyze for a tiny image. Caught there and returned to the
     mobile app as HTTP 422 with this message; the scan is marked 'failed'."""
@@ -71,6 +79,7 @@ class AnalyzeRequest(BaseModel):
 
     scan_id: str
     image_path: str
+    # Read but ignored: age and sex come from the patient row. Kept so older app versions still parse.
     patient_age_months: int = 84
     patient_sex: str = "M"
     # fracture = YOLOv8 only, bone_age = EfficientNet only, both = both models.
@@ -158,27 +167,48 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
     if inference is None:
         raise HTTPException(503, "AI models are not available on this server")
     run = MODES[req.analysis_mode]
-    if req.analysis_mode == "bone_age" and inference.bone_model is None:
+    # A requested model that is not loaded is an error, never a silent skip.
+    if run["bone_age"] and inference.bone_model is None:
         raise HTTPException(503, "The bone age model is not available on this server")
     # Ownership checks (the service role key bypasses RLS, so we must check ourselves)
     if not req.image_path.startswith(f"{user.id}/"):
         raise HTTPException(403, "Not your image")
     scan = (
-        supabase.table("scans").select("id")
+        supabase.table("scans").select("id, image_path, patient_id, status")
         .eq("id", req.scan_id).eq("user_id", user.id).execute()
     )
     if not scan.data:
         raise HTTPException(403, "Scan not found")
+    scan_row = scan.data[0]
+    # Age and sex come from the patient row, never from the request.
+    patient = (
+        supabase.table("patients").select("age_months, sex")
+        .eq("id", scan_row["patient_id"]).eq("user_id", user.id).execute()
+    )
+    if not patient.data:
+        raise HTTPException(422, "The scan has no patient record")
+    patient_row = patient.data[0]
+    if patient_row.get("sex") not in ("M", "F"):
+        raise HTTPException(422, "The patient's sex must be M or F")
+    image_path = scan_row["image_path"]  # the stored path, not the one in the request
+    if not image_path or not image_path.startswith(f"{user.id}/"):
+        raise HTTPException(403, "Not your image")
 
     started = time.monotonic()
     try:
-        # STEP 2 - tell the database the scan is being analysed (the app shows this status).
-        supabase.table("scans").update(
-            {"status": "analyzing", "analysis_mode": req.analysis_mode}
-        ).eq("id", req.scan_id).execute()
+        # STEP 2 - claim the scan: only one request may move it from uploaded/failed to analyzing.
+        claimed = (
+            supabase.table("scans")
+            .update({"status": "analyzing", "analysis_mode": req.analysis_mode})
+            .eq("id", req.scan_id).eq("user_id", user.id)
+            .in_("status", ["uploaded", "failed"])
+            .execute()
+        )
+        if not claimed.data:
+            raise ScanNotClaimable()
 
         # STEP 3 - download the X-ray the app uploaded and open it as an RGB image.
-        data = supabase.storage.from_("wrist-xrays").download(req.image_path)
+        data = supabase.storage.from_("wrist-xrays").download(image_path)
         image = Image.open(io.BytesIO(data)).convert("RGB")
         w, h = image.size
         if min(w, h) < MIN_SHORT_EDGE_PX:
@@ -188,27 +218,31 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
         # Only the models the user chose are run.
         raw_boxes = inference.detect_fractures(image) if run["fracture"] else None
         bone_age = (
-            inference.predict_bone_age(image, req.patient_sex)
-            if run["bone_age"] and inference.bone_model is not None else None
+            inference.predict_bone_age(image, patient_row["sex"])
+            if run["bone_age"] else None
         )
 
         # STEP 5 - shape the raw numbers: `payload` is saved to the database,
         # `response` is sent back to the mobile app.
         payload, response = build_result(
-            req.scan_id, raw_boxes, w, h, bone_age, req.patient_age_months, req.analysis_mode
+            req.scan_id, raw_boxes, w, h, bone_age, patient_row["age_months"], req.analysis_mode,
+            model_version=getattr(inference, "MODEL_VERSION", None),
         )
         # Also fill the table's original columns (user_id, fracture_confidence).
         row = {**payload, "user_id": user.id, "fracture_confidence": payload["confidence"]}
         supabase.table("analysis_results").upsert(row, on_conflict="scan_id").execute()
+    except ScanNotClaimable:
+        # Another request is already analysing this scan, or it is complete. Do not mark it failed.
+        raise HTTPException(409, "This scan is already being analysed or is complete")
     except ImageTooSmall as e:
         # Same rule as the app (older app versions do not check): a clear 422, not a crash.
         supabase.table("scans").update({"status": "failed"}).eq("id", req.scan_id).execute()
         raise HTTPException(422, str(e))
     except Exception as e:
-        print(f"/analyze failed for scan {req.scan_id} after {time.monotonic() - started:.1f}s: "
-              f"{type(e).__name__}: {e}", flush=True)
+        # Full details go to the server log only; the app gets a fixed message.
+        logger.exception("/analyze failed for scan %s after %.1fs", req.scan_id, time.monotonic() - started)
         supabase.table("scans").update({"status": "failed"}).eq("id", req.scan_id).execute()
-        raise HTTPException(500, str(e))
+        raise HTTPException(500, "Analysis failed. Please try again.")
 
     # STEP 6 - mark the scan completed and return the result to the mobile app.
     # The result is saved: the analysis succeeded even if the status update fails
