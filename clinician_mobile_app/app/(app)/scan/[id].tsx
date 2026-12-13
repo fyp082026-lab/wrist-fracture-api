@@ -20,6 +20,7 @@ import {
   formatAgeMonths,
   runsBoneAge,
   runsFracture,
+  fractureTypeText,
   xrayWarningFrom,
 } from '@/app_logic/contract';
 import { formatFullScanDate } from '@/app_logic/format';
@@ -109,6 +110,9 @@ export default function ScanResult() {
                     </Text>
                     {bandEvidence(r.fracture_detected, r.confidence) ? (
                       <Text style={ui.body}>{bandEvidence(r.fracture_detected, r.confidence)}</Text>
+                    ) : null}
+                    {fractureTypeText(r.fracture_type, r.fracture_detected) ? (
+                      <Text style={ui.body}>{fractureTypeText(r.fracture_type, r.fracture_detected)}</Text>
                     ) : null}
                   </>
                 )}

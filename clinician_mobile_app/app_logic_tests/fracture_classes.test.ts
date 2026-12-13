@@ -3,7 +3,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { ContractError, FRACTURE_TYPES, FRACTURE_TYPE_LABELS, parseAnalyzeResponse } from '@/app_logic/contract';
+import { ContractError, FRACTURE_TYPES, FRACTURE_TYPE_LABELS, fractureTypeText, parseAnalyzeResponse } from '@/app_logic/contract';
 
 const shared = JSON.parse(
   readFileSync(resolve(__dirname, '../../contracts/fracture_classes.json'), 'utf8'),
@@ -43,5 +43,19 @@ describe.each(['physeal', 'metaphyseal', 'shaft'])('contract accepts fracture cl
 describe('contract rejects old and unknown class names', () => {
   it.each(['Growth-Plate', 'Shaft', 'growth_plate', 'Buckle'])('rejects %s', (bad) => {
     expect(() => parseAnalyzeResponse({ ...base, fracture_type: bad }, 's1')).toThrow(ContractError);
+  });
+});
+
+describe('fractureTypeText', () => {
+  it('names the type and labels it as an AI estimate', () => {
+    expect(fractureTypeText('shaft', true)).toContain('Shaft (diaphyseal)');
+    expect(fractureTypeText('physeal', true)).toMatch(/AI estimate/);
+  });
+  it('says so when no type is available for a fracture', () => {
+    expect(fractureTypeText(null, true)).toBe('Fracture type: not available for this scan.');
+  });
+  it('says nothing when there is no fracture or no fracture check', () => {
+    expect(fractureTypeText('shaft', false)).toBeNull();
+    expect(fractureTypeText(null, null)).toBeNull();
   });
 });

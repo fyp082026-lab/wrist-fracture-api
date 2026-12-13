@@ -390,6 +390,15 @@ export function xrayWarningFrom(disclaimer: string | null | undefined): string |
   return match ? match[0] : null;
 }
 
+/** What the result screen says about the fracture type (Fusion AI). Input: the type from the
+ * result (null when not run, or when no box was found). Result goes to: the result screen
+ * (app/(app)/scan/[id].tsx), under the finding. Always labelled as an AI estimate. */
+export function fractureTypeText(fractureType: FractureType | null, fractureDetected: boolean | null): string | null {
+  if (fractureDetected !== true) return null;
+  if (fractureType == null) return 'Fracture type: not available for this scan.';
+  return `Fracture type (AI estimate): ${FRACTURE_TYPE_LABELS[fractureType]}. For information only; it is not checked by a clinician here.`;
+}
+
 /** The evidence sentence for a fracture finding, e.g. "98 out of 100 ... were real fractures".
  * Returns null when there is no finding or no confidence to place it in a band.
  * Result goes to: the result screen (app/(app)/scan/[id].tsx), under the finding chip. */
