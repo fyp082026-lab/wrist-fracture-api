@@ -11,6 +11,7 @@ admin.py also uses fmt_months() for the admin website.
 """
 # Shown under every result in the app and the admin website.
 DISCLAIMER = "AI-assisted finding. Decision support only, not a diagnosis."
+from analysis_server.xray_check import WARNING_TEXT  # text only; no ML imports
 BONE_AGE_MIN, BONE_AGE_MAX = 0.0, 300.0
 
 
@@ -74,7 +75,8 @@ MODES = {
 }
 
 
-def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months, mode="both"):
+def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months, mode="both",
+                 image_warnings=()):
     """Returns (row for analysis_results, API response).
 
     raw_boxes is None when fracture detection was not run (mode "bone_age"):
@@ -95,12 +97,16 @@ def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months
         "detections": detections,
         "bone_age_months": age,
         "grad_cam_path": None,
-        "clinical_disclaimer": DISCLAIMER,
+        # A warning is stored inside the disclaimer, which every app and the website already show.
+        "clinical_disclaimer": (DISCLAIMER + " " + WARNING_TEXT.format(reasons="; ".join(image_warnings))
+                                if image_warnings else DISCLAIMER),
     }
     response = {
         **payload,
         "status": "completed",
         "bone_age_formatted": fmt_months(age),
         "chronological_age_formatted": fmt_months(patient_age_months),
+        "possibly_not_xray": bool(image_warnings),
+        "image_warnings": list(image_warnings),
     }
     return payload, response

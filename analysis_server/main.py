@@ -12,6 +12,7 @@ FLOW OF ONE SCAN (who calls what, and where each result goes):
 The admin website reads the same saved rows through analysis_server/admin.py.
 """
 import io
+import logging
 import os
 import time
 
@@ -24,9 +25,12 @@ from supabase import create_client
 
 from analysis_server.supabase_check import SupabaseProbe, is_api_key_error
 from analysis_server.results import MODES, build_result
+from analysis_server.xray_check import xray_warnings
 
 # The web server object. uvicorn (see Dockerfile) serves it; every @app.get /
 # @app.post below adds one URL to it.
+logger = logging.getLogger("analysis_server")
+
 app = FastAPI(title="PediaFracture API")
 
 # Supabase client with the service-role key (full database access, bypasses RLS).
@@ -183,6 +187,10 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
         w, h = image.size
         if min(w, h) < MIN_SHORT_EDGE_PX:
             raise ImageTooSmall(w, h)
+        # Stage 1: accept the upload, but flag the result if it may not be a wrist X-ray.
+        image_warnings = xray_warnings(image)
+        if image_warnings:
+            logger.warning("scan %s may not be a wrist X-ray: %s", req.scan_id, "; ".join(image_warnings))
 
         # STEP 4 - run the AI. raw_boxes and bone_age are passed to build_result() below.
         # Only the models the user chose are run.
