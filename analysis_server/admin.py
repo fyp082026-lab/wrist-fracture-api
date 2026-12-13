@@ -20,7 +20,7 @@ MAX_ROWS = 5000
 SCAN_STATUSES = ("uploaded", "analyzing", "completed", "failed")
 SIGNED_URL_SECONDS = 600
 # Which analysis modes run each model (a "both" scan counts for both models).
-MODEL_MODES = {"fracture": ["fracture", "both"], "bone_age": ["bone_age", "both"]}
+MODEL_MODES = {"fracture": ["fracture", "both", "fusion"], "bone_age": ["bone_age", "both", "fusion"]}
 # Fracture findings below this are labelled "lower confidence" (same as the apps).
 LOW_CONFIDENCE_THRESHOLD = 0.65
 

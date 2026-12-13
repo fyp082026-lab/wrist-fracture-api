@@ -101,7 +101,7 @@ class Table(Q):
 
 
 def fake_analysis_app(monkeypatch, reject_status=(), size=(600, 800), scan_status="uploaded",
-                      patient=None, bone_loaded=True, yolo_error=None):
+                      patient=None, bone_loaded=True, yolo_error=None, fusion_loaded=False):
     """App with a fake database, storage and models; returns (client, db, calls).
     db["downloads"] lists the storage paths that were downloaded."""
     import io
@@ -134,7 +134,9 @@ def fake_analysis_app(monkeypatch, reject_status=(), size=(600, 800), scan_statu
     monkeypatch.setattr(main, "inference", SimpleNamespace(
         detect_fractures=detect,
         predict_bone_age=lambda _img, _sex: calls.append("bone") or 97.4,
-        bone_model=object() if bone_loaded else None))
+        bone_model=object() if bone_loaded else None,
+        fusion_model=object() if fusion_loaded else None,
+        FUSION_CLASSES=("physeal", "metaphyseal", "shaft")))
     return TestClient(main.app), db, calls
 
 
@@ -160,7 +162,7 @@ def test_each_mode_runs_only_its_models(monkeypatch):
 
 def test_unknown_mode_is_rejected(monkeypatch):
     c, _, calls = fake_analysis_app(monkeypatch)
-    assert analyze(c, "fusion").status_code == 422 and calls == []
+    assert analyze(c, "not_a_mode").status_code == 422 and calls == []
 
 
 def test_saved_result_is_returned_even_if_status_update_fails(monkeypatch):
@@ -236,3 +238,42 @@ def test_analysis_flags_an_image_that_may_not_be_an_xray(monkeypatch):
     assert any("may not be a wrist X-ray" in t for t in [r.json()["clinical_disclaimer"]])
     row = [w for w in db["writes"] if w[0] == "analysis_results"][0][1]
     assert "may not be a wrist X-ray" in row["clinical_disclaimer"]
+
+
+def analyze_mode(c, mode):
+    body = {"scan_id": "s1", "image_path": "u1/s1.jpg", "patient_age_months": 96, "patient_sex": "M", "analysis_mode": mode}
+    return c.post("/analyze", json=body, headers={"Authorization": "Bearer user-token"})
+
+
+def test_fusion_mode_is_refused_without_the_fusion_model(monkeypatch):
+    c, db, calls = fake_analysis_app(monkeypatch, fusion_loaded=False)
+    r = analyze_mode(c, "fusion")
+    assert r.status_code == 503 and calls == []
+    assert ("scans", {"status": "analyzing", "analysis_mode": "fusion"}) not in db["writes"]
+
+
+def test_fusion_mode_reports_the_fracture_type(monkeypatch):
+    from analysis_server import fusion
+    seen = []
+    monkeypatch.setattr(fusion, "classify_boxes", lambda model, gray, boxes, age, sex, classes:
+                        seen.append((len(boxes), age, sex)) or [{"fracture_type": "shaft", "type_confidence": 0.61}] * len(boxes))
+    c, db, calls = fake_analysis_app(monkeypatch, fusion_loaded=True)
+    r = analyze_mode(c, "fusion")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["analysis_mode"] == "fusion" and body["fracture_detected"] is True
+    assert body["fracture_type"] == "shaft"
+    assert body["detections"][0]["fracture_type"] == "shaft"
+    assert seen and seen[0][2] == "M"
+    row = [w for w in db["writes"] if w[0] == "analysis_results"][0][1]
+    assert row["fracture_type"] == "shaft" and row["analysis_mode"] == "fusion"
+
+
+def test_both_mode_does_not_run_fusion(monkeypatch):
+    from analysis_server import fusion
+    seen = []
+    monkeypatch.setattr(fusion, "classify_boxes", lambda *a, **k: seen.append(1) or [])
+    c, db, calls = fake_analysis_app(monkeypatch, fusion_loaded=True)
+    r = analyze_mode(c, "both")
+    assert r.status_code == 200 and seen == []
+    assert r.json()["fracture_type"] is None

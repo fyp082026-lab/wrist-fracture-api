@@ -15,6 +15,8 @@
 -- The database only enforces OWNERSHIP ("your own rows"). What each role may
 -- do is decided in code: the API server and both apps read profiles.role.
 --
+-- Analysis modes include 'fusion' (schema_upgrades/008_fusion_mode.sql). Apply 008 to an existing project.
+--
 -- KNOWN ISSUES, kept as they are until a migration fixes them:
 --   * analysis_results has duplicate columns: gradcam_path / grad_cam_path and
 --     fracture_confidence / confidence. The API writes fracture_confidence and confidence.
@@ -95,7 +97,7 @@ create table if not exists public.scans (
   status        text not null default 'uploaded'
                 check (status in ('uploaded', 'analyzing', 'completed', 'failed')),
   analysis_mode text not null default 'both'
-                check (analysis_mode in ('fracture', 'bone_age', 'both')),
+                check (analysis_mode in ('fracture', 'bone_age', 'both', 'fusion')),
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now()
 );
@@ -110,7 +112,7 @@ create table if not exists public.analysis_results (
   scan_id             uuid not null unique references public.scans (id) on delete cascade,
   user_id             uuid not null references auth.users (id) on delete cascade,
   analysis_mode       text not null default 'both'
-                      check (analysis_mode in ('fracture', 'bone_age', 'both')),
+                      check (analysis_mode in ('fracture', 'bone_age', 'both', 'fusion')),
   fracture_detected   boolean,
   fracture_confidence numeric,          -- duplicate of confidence (see known issues)
   confidence          double precision,

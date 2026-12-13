@@ -80,9 +80,11 @@ def fmt_months(months):
 
 # Which models run for each analysis mode. Read by main.py /analyze and build_result().
 MODES = {
-    "fracture": {"fracture": True, "bone_age": False},
-    "bone_age": {"fracture": False, "bone_age": True},
-    "both": {"fracture": True, "bone_age": True},
+    "fracture": {"fracture": True, "bone_age": False, "fusion": False},
+    "bone_age": {"fracture": False, "bone_age": True, "fusion": False},
+    "both": {"fracture": True, "bone_age": True, "fusion": False},
+    # Fusion AI: the same as "both", plus the fracture type of each box (needs the bone age).
+    "fusion": {"fracture": True, "bone_age": True, "fusion": True},
 }
 
 

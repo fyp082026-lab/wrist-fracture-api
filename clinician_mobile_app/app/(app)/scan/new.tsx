@@ -46,6 +46,7 @@ const MODE_ICON: Record<AnalysisMode, keyof typeof Ionicons.glyphMap> = {
   fracture: 'scan-outline',
   bone_age: 'body-outline',
   both: 'layers-outline',
+  fusion: 'sparkles-outline',
 };
 
 export default function NewScan() {

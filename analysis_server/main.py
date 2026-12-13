@@ -86,7 +86,7 @@ class AnalyzeRequest(BaseModel):
     patient_sex: str = "M"
     # fracture = YOLOv8 only, bone_age = EfficientNet only, both = both models.
     # Older app versions do not send it and get both.
-    analysis_mode: Literal["fracture", "bone_age", "both"] = "both"
+    analysis_mode: Literal["fracture", "bone_age", "both", "fusion"] = "both"
 
 
 def verify_token(authorization: str = Header(...)):
@@ -172,6 +172,8 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
     # A requested model that is not loaded is an error, never a silent skip.
     if run["bone_age"] and inference.bone_model is None:
         raise HTTPException(503, "The bone age model is not available on this server")
+    if run["fusion"] and getattr(inference, "fusion_model", None) is None:
+        raise HTTPException(503, "The Fusion AI model is not available on this server")
     # Ownership checks (the service role key bypasses RLS, so we must check ourselves)
     if not req.image_path.startswith(f"{user.id}/"):
         raise HTTPException(403, "Not your image")
@@ -228,11 +230,11 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
             if run["bone_age"] else None
         )
 
-        # STEP 4b - Fusion AI: the fracture type of each box. It needs the boxes and the bone age
-        # (so it runs in mode "both"); otherwise fracture_type stays empty.
+        # STEP 4b - Fusion AI (mode "fusion" only): the fracture type of each box. It needs the boxes
+        # and the bone age; otherwise fracture_type stays empty.
         box_types = None
         fusion_model = getattr(inference, "fusion_model", None)
-        if raw_boxes and bone_age is not None and fusion_model is not None:
+        if run["fusion"] and raw_boxes and bone_age is not None and fusion_model is not None:
             box_types = fusion.classify_boxes(
                 fusion_model, image.convert("L"),
                 [(x1, y1, x2, y2) for _, x1, y1, x2, y2 in raw_boxes],

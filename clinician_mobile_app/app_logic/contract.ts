@@ -56,11 +56,11 @@ export type ScanStatus = 'uploaded' | 'analyzing' | 'completed' | 'failed';
  * Which AI models a scan runs: fracture detection (YOLOv8, Module B), bone age
  * (EfficientNet, Module C), or both.
  */
-export type AnalysisMode = 'fracture' | 'bone_age' | 'both';
+export type AnalysisMode = 'fracture' | 'bone_age' | 'both' | 'fusion';
 // Every mode the stored data can hold, so older scans with "both" still read correctly.
-export const ANALYSIS_MODES: readonly AnalysisMode[] = ['fracture', 'bone_age', 'both'];
+export const ANALYSIS_MODES: readonly AnalysisMode[] = ['fracture', 'bone_age', 'both', 'fusion'];
 // What a user can pick on New scan. "both" is hidden for now; it stays in ANALYSIS_MODES.
-export const SCAN_MODE_CHOICES: readonly AnalysisMode[] = ['fracture', 'bone_age'];
+export const SCAN_MODE_CHOICES: readonly AnalysisMode[] = ['fracture', 'bone_age', 'fusion'];
 export const NEW_SCAN_DEFAULT_MODE: AnalysisMode = 'fracture';
 // Fallback for stored values that are missing or unknown (scans saved before modes ran both models).
 export const DEFAULT_ANALYSIS_MODE: AnalysisMode = 'both';
@@ -72,6 +72,11 @@ export function runsFracture(mode: AnalysisMode): boolean {
 
 export function runsBoneAge(mode: AnalysisMode): boolean {
   return mode !== 'fracture';
+}
+
+/** Only the fusion mode estimates the fracture type of each box (Fusion AI). */
+export function runsFusion(mode: AnalysisMode): boolean {
+  return mode === 'fusion';
 }
 
 /** User-facing names, shared by the scan form, results and history. */
@@ -90,6 +95,11 @@ export const ANALYSIS_MODE_INFO: Record<AnalysisMode, { title: string; model: st
     title: 'Fracture + bone age',
     model: 'YOLOv8 + EfficientNet-B3',
     description: 'Runs both models on the same X-ray.',
+  },
+  fusion: {
+    title: 'Fusion AI · fracture type',
+    model: 'YOLOv8 + EfficientNet-B3 + Fusion AI',
+    description: 'Finds fractures, estimates bone age and the type of each fracture (physeal, metaphyseal, shaft).',
   },
 };
 

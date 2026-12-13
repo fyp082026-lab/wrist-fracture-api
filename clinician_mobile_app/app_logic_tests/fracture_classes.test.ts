@@ -3,7 +3,18 @@
 import { describe, expect, it } from '@jest/globals';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { ContractError, FRACTURE_TYPES, FRACTURE_TYPE_LABELS, fractureTypeText, parseAnalyzeResponse } from '@/app_logic/contract';
+import {
+  ContractError,
+  FRACTURE_TYPES,
+  FRACTURE_TYPE_LABELS,
+  SCAN_MODE_CHOICES,
+  fractureTypeText,
+  parseAnalyzeResponse,
+  runsBoneAge,
+  runsFracture,
+  runsFusion,
+  toAnalysisMode,
+} from '@/app_logic/contract';
 
 const shared = JSON.parse(
   readFileSync(resolve(__dirname, '../../contracts/fracture_classes.json'), 'utf8'),
@@ -57,5 +68,19 @@ describe('fractureTypeText', () => {
   it('says nothing when there is no fracture or no fracture check', () => {
     expect(fractureTypeText('shaft', false)).toBeNull();
     expect(fractureTypeText(null, null)).toBeNull();
+  });
+});
+
+describe('Fusion AI scan mode', () => {
+  it('is offered on New scan as the third choice, after fracture and bone age', () => {
+    expect([...SCAN_MODE_CHOICES]).toEqual(['fracture', 'bone_age', 'fusion']);
+  });
+  it('runs the fracture type step only in fusion mode, and needs bone age', () => {
+    expect(runsFusion('fusion')).toBe(true);
+    expect(runsFusion('both')).toBe(false);
+    expect(runsFracture('fusion') && runsBoneAge('fusion')).toBe(true);
+  });
+  it('stored fusion scans are read back as fusion', () => {
+    expect(toAnalysisMode('fusion')).toBe('fusion');
   });
 });

@@ -31,13 +31,14 @@ export interface Account {
 export type ScanStatus = 'uploaded' | 'analyzing' | 'completed' | 'failed';
 
 /** Which AI models a scan ran. */
-export type AnalysisMode = 'fracture' | 'bone_age' | 'both';
+export type AnalysisMode = 'fracture' | 'bone_age' | 'both' | 'fusion';
 
 /** Readable name of each analysis mode. Shown by the Scans page and the scan drawer. */
 export const MODE_LABEL: Record<AnalysisMode, string> = {
   fracture: 'Fracture detection',
   bone_age: 'Bone age',
   both: 'Fracture + bone age',
+  fusion: 'Fusion AI · fracture type',
 };
 
 // Did a scan run this model? Used by Scans.tsx and ScanDrawer.tsx to show
