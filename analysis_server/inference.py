@@ -82,7 +82,6 @@ def _weights_fingerprint(paths):
     return " ".join(parts)
 
 
-MODEL_VERSION = _weights_fingerprint([("yolo", YOLO_PATH), ("bone", BONE_PATH)])
 try:
     if os.path.exists(BONE_PATH):
         bone_model = BoneAgeNet()
@@ -95,6 +94,30 @@ except Exception as e:  # keep the API up even if the bone age model fails to lo
     bone_model = None
     bone_error = str(e)
     print("Bone age model failed to load:", e, flush=True)
+
+# Fusion AI (fracture type). Optional: without its weights the API runs as before and
+# fracture_type is simply not reported. fusion_error is shown by /health.
+FUSION_PATH = "models/fusion_model.pt"
+fusion_model = None
+fusion_error = None
+FUSION_CLASSES = ("physeal", "metaphyseal", "shaft")
+try:
+    if os.path.exists(FUSION_PATH):
+        from analysis_server.fusion_net import CLASSES as _FUSION_NET_CLASSES, CropClassifier as FusionNet
+        assert tuple(_FUSION_NET_CLASSES) == FUSION_CLASSES, "fusion classes differ from the contract"
+        fusion_net = FusionNet(pretrained=False, use_clinical=True)
+        state = torch.load(FUSION_PATH, map_location="cpu", weights_only=True)
+        fusion_net.load_state_dict(state, strict=True)
+        fusion_model = fusion_net.eval().to(device)
+    else:
+        fusion_error = f"{FUSION_PATH} not found"
+except Exception as e:  # keep the API up even if the fusion model fails to load
+    fusion_model = None
+    fusion_error = str(e)
+    print("Fusion AI model failed to load:", e, flush=True)
+
+_WEIGHTS = [("yolo", YOLO_PATH), ("bone", BONE_PATH)] + ([("fusion", FUSION_PATH)] if os.path.exists(FUSION_PATH) else [])
+MODEL_VERSION = _weights_fingerprint(_WEIGHTS)
 
 
 def warm_up():
@@ -180,7 +203,8 @@ def detect_fractures(image):
 
 def status():
     """Which device and models are loaded. Result goes to: main.py GET /health."""
-    return {"device": device, "bone_age_model": bone_model is not None, "bone_age_error": bone_error}
+    return {"device": device, "bone_age_model": bone_model is not None, "bone_age_error": bone_error,
+            "fusion_model": fusion_model is not None, "fusion_error": fusion_error}
 
 
 # Called once, when main.py imports this file at server start-up.

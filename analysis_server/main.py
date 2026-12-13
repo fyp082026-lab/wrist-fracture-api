@@ -26,6 +26,7 @@ from supabase import create_client
 from analysis_server.supabase_check import SupabaseProbe, is_api_key_error
 from analysis_server.results import MODES, build_result
 from analysis_server.xray_check import xray_warnings
+from analysis_server import fusion
 
 # The web server object. uvicorn (see Dockerfile) serves it; every @app.get /
 # @app.post below adds one URL to it.
@@ -227,12 +228,24 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
             if run["bone_age"] else None
         )
 
+        # STEP 4b - Fusion AI: the fracture type of each box. It needs the boxes and the bone age
+        # (so it runs in mode "both"); otherwise fracture_type stays empty.
+        box_types = None
+        fusion_model = getattr(inference, "fusion_model", None)
+        if raw_boxes and bone_age is not None and fusion_model is not None:
+            box_types = fusion.classify_boxes(
+                fusion_model, image.convert("L"),
+                [(x1, y1, x2, y2) for _, x1, y1, x2, y2 in raw_boxes],
+                bone_age, patient_row["sex"], inference.FUSION_CLASSES,
+            )
+
         # STEP 5 - shape the raw numbers: `payload` is saved to the database,
         # `response` is sent back to the mobile app.
         payload, response = build_result(
             req.scan_id, raw_boxes, w, h, bone_age, patient_row["age_months"], req.analysis_mode,
             model_version=getattr(inference, "MODEL_VERSION", None),
             image_warnings=image_warnings,
+            box_types=box_types,
         )
         # Also fill the table's original columns (user_id, fracture_confidence).
         row = {**payload, "user_id": user.id, "fracture_confidence": payload["confidence"]}

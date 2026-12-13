@@ -23,23 +23,31 @@ def _clamp01(v):
     return min(1.0, max(0.0, float(v)))
 
 
-def normalize_boxes(raw, width, height):
+def normalize_boxes(raw, width, height, box_types=None):
     """raw = [(confidence, x1, y1, x2, y2), ...] in pixels -> detections, top confidence.
+
+    box_types (optional) is a list aligned with raw: {"fracture_type", "type_confidence"} or None,
+    from Fusion AI (analysis_server/fusion.py). It is copied onto each detection.
 
     Input: boxes from inference.detect_fractures() and the image size.
     Result goes to: build_result(). Boxes become fractions of the image (0..1) so
     the app can draw them at any screen size; sorted most confident first.
     """
     detections = []
-    for conf, x1, y1, x2, y2 in raw:
+    for i, (conf, x1, y1, x2, y2) in enumerate(raw):
         box = [_clamp01(x1 / width), _clamp01(y1 / height), _clamp01(x2 / width), _clamp01(y2 / height)]
         if box[2] <= box[0] or box[3] <= box[1]:
             continue  # zero-size box: nothing to draw
-        detections.append({
+        d = {
             "label": "Fracture",
             "confidence": round(_clamp01(conf), 4),
             "box_normalized": [round(v, 6) for v in box],
-        })
+        }
+        t = box_types[i] if box_types and i < len(box_types) else None
+        if t:
+            d["fracture_type"] = t["fracture_type"]
+            d["type_confidence"] = t["type_confidence"]
+        detections.append(d)
     detections.sort(key=lambda d: d["confidence"], reverse=True)
     top = detections[0]["confidence"] if detections else None
     return detections, top
@@ -79,7 +87,7 @@ MODES = {
 
 
 def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months, mode="both",
-                 model_version=None, image_warnings=()):
+                 model_version=None, image_warnings=(), box_types=None):
     """Returns (row for analysis_results, API response).
 
     raw_boxes is None when fracture detection was not run (mode "bone_age"):
@@ -89,13 +97,14 @@ def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months
     table; `response` (payload + readable ages + status) is returned to the app.
     """
     ran_fracture = raw_boxes is not None
-    detections, top = normalize_boxes(raw_boxes or [], width, height)
+    detections, top = normalize_boxes(raw_boxes or [], width, height, box_types)
     age = safe_bone_age(bone_age) if MODES[mode]["bone_age"] else None
     payload = {
         "scan_id": scan_id,
         "analysis_mode": mode,
         "fracture_detected": bool(detections) if ran_fracture else None,
-        "fracture_type": None,  # no fracture-typing model yet
+        # Fusion AI: the type of the most confident box (None when not run or no box).
+        "fracture_type": detections[0].get("fracture_type") if detections else None,
         "confidence": top,
         "low_confidence": top is not None and top < LOW_CONFIDENCE_THRESHOLD,
         "model_version": model_version,
