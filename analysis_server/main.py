@@ -25,6 +25,7 @@ from supabase import create_client
 
 from analysis_server.supabase_check import SupabaseProbe, is_api_key_error
 from analysis_server.results import MODES, build_result
+from analysis_server.xray_check import xray_warnings
 
 # The web server object. uvicorn (see Dockerfile) serves it; every @app.get /
 # @app.post below adds one URL to it.
@@ -213,6 +214,10 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
         w, h = image.size
         if min(w, h) < MIN_SHORT_EDGE_PX:
             raise ImageTooSmall(w, h)
+        # Stage 1: accept the upload, but flag the result if it may not be a wrist X-ray.
+        image_warnings = xray_warnings(image)
+        if image_warnings:
+            logger.warning("scan %s may not be a wrist X-ray: %s", req.scan_id, "; ".join(image_warnings))
 
         # STEP 4 - run the AI. raw_boxes and bone_age are passed to build_result() below.
         # Only the models the user chose are run.
@@ -227,6 +232,7 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
         payload, response = build_result(
             req.scan_id, raw_boxes, w, h, bone_age, patient_row["age_months"], req.analysis_mode,
             model_version=getattr(inference, "MODEL_VERSION", None),
+            image_warnings=image_warnings,
         )
         # Also fill the table's original columns (user_id, fracture_confidence).
         row = {**payload, "user_id": user.id, "fracture_confidence": payload["confidence"]}

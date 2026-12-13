@@ -15,6 +15,7 @@ DISCLAIMER = "AI-assisted finding. Decision support only, not a diagnosis."
 BONE_AGE_MIN, BONE_AGE_MAX = 12.0, 228.0
 # Fracture confidence below this is flagged, so the app can show a caution.
 LOW_CONFIDENCE_THRESHOLD = 0.65
+from analysis_server.xray_check import WARNING_TEXT  # text only; no ML imports
 
 
 def _clamp01(v):
@@ -77,7 +78,8 @@ MODES = {
 }
 
 
-def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months, mode="both", model_version=None):
+def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months, mode="both",
+                 model_version=None, image_warnings=()):
     """Returns (row for analysis_results, API response).
 
     raw_boxes is None when fracture detection was not run (mode "bone_age"):
@@ -100,12 +102,16 @@ def build_result(scan_id, raw_boxes, width, height, bone_age, patient_age_months
         "detections": detections,
         "bone_age_months": age,
         "grad_cam_path": None,
-        "clinical_disclaimer": DISCLAIMER,
+        # A warning is stored inside the disclaimer, which every app and the website already show.
+        "clinical_disclaimer": (DISCLAIMER + " " + WARNING_TEXT.format(reasons="; ".join(image_warnings))
+                                if image_warnings else DISCLAIMER),
     }
     response = {
         **payload,
         "status": "completed",
         "bone_age_formatted": fmt_months(age),
         "chronological_age_formatted": fmt_months(patient_age_months),
+        "possibly_not_xray": bool(image_warnings),
+        "image_warnings": list(image_warnings),
     }
     return payload, response

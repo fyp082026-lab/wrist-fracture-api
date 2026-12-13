@@ -64,3 +64,13 @@ def test_low_confidence_flag_and_model_version_are_stored():
     assert payload["low_confidence"] is False and payload["model_version"] is None
     payload, _ = build_result("s1", [], 600, 800, 97.4, 96, "both")
     assert payload["low_confidence"] is False  # no detections: nothing to flag
+
+def test_flagged_image_gets_a_warning_in_the_stored_disclaimer():
+    from analysis_server.results import DISCLAIMER, build_result
+    payload, resp = build_result("s1", [(0.9, 10, 10, 50, 40)], 600, 800, 97.4, 96, "both",
+                                 image_warnings=("the image is in colour (X-rays are greyscale)",))
+    assert payload["clinical_disclaimer"].startswith(DISCLAIMER)
+    assert "may not be a wrist X-ray" in payload["clinical_disclaimer"]
+    assert resp["possibly_not_xray"] is True and resp["image_warnings"]
+    payload, resp = build_result("s1", [(0.9, 10, 10, 50, 40)], 600, 800, 97.4, 96, "both")
+    assert payload["clinical_disclaimer"] == DISCLAIMER and resp["possibly_not_xray"] is False

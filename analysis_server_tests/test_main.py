@@ -224,3 +224,15 @@ def test_internal_errors_return_a_fixed_message_and_mark_failed(monkeypatch):
     assert r.json()["detail"] == "Analysis failed. Please try again."
     assert "secret internal detail" not in r.text
     assert ("scans", {"status": "failed"}) in db["writes"]
+
+
+def test_analysis_flags_an_image_that_may_not_be_an_xray(monkeypatch):
+    """End to end: the stage 1 warning reaches the response and the stored disclaimer.
+    The fake image is flat (all black), so the flat-image rule fires."""
+    c, db, _ = fake_analysis_app(monkeypatch)
+    r = analyze(c)
+    assert r.status_code == 200, r.text
+    assert r.json()["possibly_not_xray"] is True
+    assert any("may not be a wrist X-ray" in t for t in [r.json()["clinical_disclaimer"]])
+    row = [w for w in db["writes"] if w[0] == "analysis_results"][0][1]
+    assert "may not be a wrist X-ray" in row["clinical_disclaimer"]
