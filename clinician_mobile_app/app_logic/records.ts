@@ -18,6 +18,7 @@ import {
   STORAGE_BUCKET,
   parseAnalysisResultRow,
   toAnalysisMode,
+  xrayWarningFrom,
 } from '@/app_logic/contract';
 
 const SIGNED_URL_SECONDS = 60 * 30;
@@ -39,7 +40,7 @@ export interface ScanListItem {
   created_at: string;
   image_path: string;
   patient: PatientSummary | null;
-  result: Pick<AnalysisResultRow, 'fracture_detected' | 'confidence' | 'bone_age_months'> | null;
+  result: Pick<AnalysisResultRow, 'fracture_detected' | 'confidence' | 'bone_age_months' | 'clinical_disclaimer'> | null;
 }
 
 /** One scan with its full result and a temporary link to the X-ray. Returned by getScanRecord(). */
@@ -96,7 +97,7 @@ export async function listScans(limit = 100): Promise<ScanListItem[]> {
     patientsById(rows.map((r) => r.patient_id)),
     supabase
       .from('analysis_results')
-      .select('scan_id, fracture_detected, confidence, bone_age_months')
+      .select('scan_id, fracture_detected, confidence, bone_age_months, clinical_disclaimer')
       .in('scan_id', rows.map((r) => r.id)),
   ]);
   if (results.error) fail(results.error, 'Could not load analysis results.');
@@ -175,7 +176,8 @@ export function summarize(items: ScanListItem[]): ScanStats {
   return {
     total: items.length,
     completed: items.filter((s) => s.status === 'completed').length,
-    fractures: items.filter((s) => s.result?.fracture_detected).length,
+    // A flagged scan (possibly not a wrist X-ray) is not counted as a suggested fracture.
+    fractures: items.filter((s) => s.result?.fracture_detected && !xrayWarningFrom(s.result.clinical_disclaimer)).length,
     pending: items.filter((s) => s.status === 'uploaded' || s.status === 'analyzing').length,
     failed: items.filter((s) => s.status === 'failed').length,
   };

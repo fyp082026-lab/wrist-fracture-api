@@ -12,7 +12,7 @@ const scan = (status: ScanListItem['status'], fracture?: boolean): ScanListItem 
   created_at: '2026-10-17T10:00:00Z',
   image_path: 'u/s.jpg',
   patient: null,
-  result: fracture === undefined ? null : { fracture_detected: fracture, confidence: 0.9, bone_age_months: 100 },
+  result: fracture === undefined ? null : { fracture_detected: fracture, confidence: 0.9, bone_age_months: 100, clinical_disclaimer: null },
 });
 
 describe('summarize', () => {
@@ -22,6 +22,25 @@ describe('summarize', () => {
   });
   it('handles an empty history', () => {
     expect(summarize([])).toEqual({ total: 0, completed: 0, fractures: 0, pending: 0, failed: 0 });
+  });
+});
+
+const flagged = (): ScanListItem => ({
+  ...scan('completed', true),
+  result: {
+    fracture_detected: true,
+    confidence: 0.39,
+    bone_age_months: null,
+    clinical_disclaimer:
+      'AI-assisted finding. Decision support only, not a diagnosis. Warning: this image may not be a wrist X-ray (the image is in colour (X-rays are greyscale)). Check the image before relying on this result.',
+  },
+});
+
+describe('flagged scans in the history', () => {
+  it('are not counted as suggested fractures on the Home counters', () => {
+    const s = summarize([scan('completed', true), flagged()]);
+    expect(s.fractures).toBe(1);
+    expect(s.completed).toBe(2);
   });
 });
 
