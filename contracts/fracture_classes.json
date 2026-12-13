@@ -1,0 +1,9 @@
+{
+  "classes": ["physeal", "metaphyseal", "shaft"],
+  "labels": {
+    "physeal": "Physeal (growth plate)",
+    "metaphyseal": "Metaphyseal",
+    "shaft": "Shaft (diaphyseal)"
+  },
+  "note": "Single source for fracture types. Must match training/fusion/labels.py CLASSES and the database checks in schema_upgrades/007."
+}

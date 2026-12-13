@@ -64,7 +64,7 @@ export const MODELS: Record<ModelId, ModelCard> = {
     ],
     limitations: [
       'Trained on one hospital\'s images (Graz). Performance on other hospitals\' X-ray machines is not measured yet.',
-      'It finds where a fracture may be, not what kind (growth plate or shaft); that is Module D.',
+      'It finds where a fracture may be, not what kind (physeal, metaphyseal or shaft); that is Module D.',
     ],
     suggestions: [
       {

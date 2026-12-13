@@ -42,7 +42,14 @@ export const DEFAULT_CLINICAL_DISCLAIMER =
 // ─── Shared types ────────────────────────────────────────────────────────────
 
 export type PatientSex = 'M' | 'F';
-export type FractureType = 'Growth-Plate' | 'Shaft';
+/** Fracture types. Must match contracts/fracture_classes.json (checked by a test). */
+export const FRACTURE_TYPES = ['physeal', 'metaphyseal', 'shaft'] as const;
+export type FractureType = (typeof FRACTURE_TYPES)[number];
+export const FRACTURE_TYPE_LABELS: Record<FractureType, string> = {
+  physeal: 'Physeal (growth plate)',
+  metaphyseal: 'Metaphyseal',
+  shaft: 'Shaft (diaphyseal)',
+};
 /** `scans.status` values. The server owns `analyzing` and `completed`. */
 export type ScanStatus = 'uploaded' | 'analyzing' | 'completed' | 'failed';
 /**
@@ -237,8 +244,8 @@ function boneAgeOrNull(obj: Json, path: string): number | null {
 function parseFractureType(obj: Json, path: string): FractureType | null {
   const v = obj.fracture_type;
   if (v === null || v === undefined) return null;
-  if (v === 'Growth-Plate' || v === 'Shaft') return v;
-  throw new ContractError(path + 'fracture_type', 'must be "Growth-Plate", "Shaft" or null');
+  if ((FRACTURE_TYPES as readonly unknown[]).includes(v)) return v as FractureType;
+  throw new ContractError(path + 'fracture_type', 'must be "physeal", "metaphyseal", "shaft" or null');
 }
 
 // ─── Parsers ─────────────────────────────────────────────────────────────────
