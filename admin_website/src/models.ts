@@ -90,13 +90,13 @@ export const MODELS: Record<ModelId, ModelCard> = {
     id: 'bone_age',
     name: 'Bone age',
     module: 'Module C',
-    architecture: 'EfficientNet-B3 regression (X-ray + sex)',
-    purpose: 'Estimates skeletal age in months from the X-ray and the patient\'s sex. The patient\'s real age is only shown next to it for comparison.',
+    architecture: 'EfficientNet-B3 regression (X-ray + gender)',
+    purpose: 'Estimates skeletal age in months from the X-ray and the patient\'s gender. The patient\'s real age is only shown next to it for comparison.',
     dataset: 'RSNA Pediatric Bone Age: hand X-rays with expert bone-age labels, 15 to 228 months in the test set.',
     training: [
       'EfficientNet-B3 (ImageNet weights), 1-channel input, 384 × 384 px.',
       'Pre-processing: 1st-99th percentile contrast stretch, letterbox to 384 px (the server uses the identical code).',
-      'Sex is fed to the model (male 1, female 0) and joined with the image features before the output layer.',
+      'Gender is fed to the model (male 1, female 0) and joined with the image features before the output layer.',
     ],
     metricsTitle: 'Accuracy on the test set (1,262 X-rays)',
     metrics: [
@@ -105,7 +105,7 @@ export const MODELS: Record<ModelId, ModelCard> = {
       { label: 'R²', value: '0.95', sub: 'RMSE 9.2 months' },
       { label: 'Bias', value: '+0.5 months', sub: 'no systematic over- or under-estimate' },
     ],
-    breakdownTitle: 'Error by age group and sex (mean absolute error)',
+    breakdownTitle: 'Error by age group and gender (mean absolute error)',
     breakdown: [
       { label: '0-5 years', value: '7.2 months', note: '85 X-rays' },
       { label: '5-10 years', value: '8.1 months', note: '350 X-rays (weakest group)' },
@@ -125,12 +125,12 @@ export const MODELS: Record<ModelId, ModelCard> = {
         body: 'This is the most important point: the model learned from full-hand images, while the fracture model uses wrist images. For "Bone age" scans, include the whole hand where possible, or treat estimates from wrist-only images with caution.',
       },
       {
-        title: 'Check the sex is entered correctly',
-        body: 'Sex is an input to the model, so a wrong entry changes the estimate. The same X-ray with the same sex always gives the same answer; the patient\'s age is not used.',
+        title: 'Check the gender is entered correctly',
+        body: 'Gender is an input to the model, so a wrong entry changes the estimate. The same X-ray with the same gender always gives the same answer; the patient\'s age is not used.',
       },
       {
         title: 'A gap from real age is not always an error',
-        body: 'Bone age can genuinely differ from real age. A gap of more than about 2 years deserves a second look: wrong age or sex entered, wrong type of image, or a real growth difference that needs a closer look.',
+        body: 'Bone age can genuinely differ from real age. A gap of more than about 2 years deserves a second look: wrong age or gender entered, wrong type of image, or a real growth difference that needs a closer look.',
       },
       {
         title: 'Be most careful between 5 and 10 years',
@@ -142,13 +142,13 @@ export const MODELS: Record<ModelId, ModelCard> = {
     id: 'fusion',
     name: 'Fusion AI (fracture type)',
     module: 'Module D',
-    architecture: 'EfficientNet-B0 crop classifier, with bone age and sex as extra inputs',
+    architecture: 'EfficientNet-B0 crop classifier, with bone age and gender as extra inputs',
     purpose: 'For each fracture box, estimates the type: physeal (growth plate), metaphyseal or shaft. It is shown as an AI estimate only.',
     dataset: 'GRAZPEDWRI-DX: the fracture boxes of each X-ray, cropped with 15% padding and resized to 224 px. The type comes from the AO/OTA code of the radiograph (only X-rays with one fracture type are used).',
     training: [
       'Trained from crops of ground-truth boxes, on the same patient split as the fracture model (train 9,375 crops, validation 2,640).',
       '5 epochs on a CPU, class-weighted loss for the imbalance (shaft has very few crops).',
-      'Inputs: the crop, the bone age (months) and the sex. The server uses the bone age from the bone age model, so the fracture type needs "both" mode.',
+      'Inputs: the crop, the bone age (months) and the gender. The server uses the bone age from the bone age model, so the fracture type needs "both" mode.',
     ],
     metricsTitle: 'Validation set (2,640 crops). Not yet measured on the test set or on the boxes the app really finds.',
     metrics: [

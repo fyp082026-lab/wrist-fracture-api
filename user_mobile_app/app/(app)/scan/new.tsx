@@ -2,7 +2,7 @@
  * Scan form ("New scan") — where a scan starts.
  *
  * FLOW: 1. pick() takes or chooses an X-ray and checks it (imageIntake.checkPickedAsset)
- *       2. the user enters age and sex, and chooses the AI model(s)
+ *       2. the user enters age and gender, and chooses the AI model(s)
  *       3. analyze() validates the form and calls analysis.runAnalysisPipeline(),
  *          which uploads the image and asks the server to analyse it
  *       4. on success the app opens the result screen: scan/[id].tsx
@@ -30,7 +30,7 @@ import {
   SCAN_MODE_CHOICES,
   runsBoneAge,
   type AnalysisMode,
-  type PatientSex,
+  type PatientGender,
 } from '@/app_logic/contract';
 
 type Stage = 'idle' | 'uploading' | 'analyzing';
@@ -54,7 +54,7 @@ export default function NewScan() {
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [years, setYears] = useState('');
   const [months, setMonths] = useState('');
-  const [sex, setSex] = useState<PatientSex | null>(null);
+  const [gender, setGender] = useState<PatientGender | null>(null);
   const [mode, setMode] = useState<AnalysisMode>(NEW_SCAN_DEFAULT_MODE);
   const [stage, setStage] = useState<Stage>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -112,9 +112,9 @@ export default function NewScan() {
       setError('Months must be between 0 and 11.');
       return;
     }
-    const problem = validatePatient(ageMonths, sex);
+    const problem = validatePatient(ageMonths, gender);
     if (problem) {
-      setError(ageMonths < 1 || ageMonths > MAX_PATIENT_AGE_MONTHS ? 'Enter the patient age (up to 20 years).' : 'Select the patient sex.');
+      setError(ageMonths < 1 || ageMonths > MAX_PATIENT_AGE_MONTHS ? 'Enter the patient age (up to 20 years).' : 'Select the patient gender.');
       return;
     }
     setError(null);
@@ -126,7 +126,7 @@ export default function NewScan() {
       const result = await runAnalysisPipeline({
         scanId: scanId.current,
         imageUri,
-        patient: { ageMonths, sex: sex! },
+        patient: { ageMonths, gender: gender! },
         mode,
         onProgress: (s) => setStage(s),
         signal: abort.current.signal,
@@ -188,23 +188,23 @@ export default function NewScan() {
             <TextField label="Months" placeholder="0" keyboardType="number-pad" maxLength={2} value={months} onChangeText={(t) => setMonths(t.replace(/\D/g, ''))} editable={!busy} />
           </View>
         </View>
-        <Text style={ui.label}>Biological sex</Text>
+        <Text style={ui.label}>gender</Text>
         <View style={styles.pickRow}>
-          {(['M', 'F'] as PatientSex[]).map((s) => (
+          {(['M', 'F'] as PatientGender[]).map((s) => (
             <Pressable
               key={s}
               disabled={busy}
-              onPress={() => setSex(s)}
-              style={[styles.segment, sex === s && styles.segmentOn]}
+              onPress={() => setGender(s)}
+              style={[styles.segment, gender === s && styles.segmentOn]}
               accessibilityRole="radio"
-              accessibilityState={{ checked: sex === s }}>
-              <Ionicons name={sex === s ? 'radio-button-on' : 'radio-button-off'} size={18} color={sex === s ? COLORS.primaryBright : COLORS.textMuted} />
-              <Text style={[styles.segmentText, sex === s && { color: COLORS.textPrimary }]}>{s === 'M' ? 'Male' : 'Female'}</Text>
+              accessibilityState={{ checked: gender === s }}>
+              <Ionicons name={gender === s ? 'radio-button-on' : 'radio-button-off'} size={18} color={gender === s ? COLORS.primaryBright : COLORS.textMuted} />
+              <Text style={[styles.segmentText, gender === s && { color: COLORS.textPrimary }]}>{s === 'M' ? 'Male' : 'Female'}</Text>
             </Pressable>
           ))}
         </View>
         <Text style={[ui.hint, { marginTop: SPACING.sm }]}>
-          {runsBoneAge(mode) ? 'Age and sex are used by the bone age model.' : 'Age and sex are saved with the scan.'}
+          {runsBoneAge(mode) ? 'Age and gender are used by the bone age model.' : 'Age and gender are saved with the scan.'}
         </Text>
       </Card>
 

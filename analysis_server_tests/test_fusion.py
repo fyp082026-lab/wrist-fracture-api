@@ -48,7 +48,7 @@ def test_classifier_picks_the_highest_score_and_its_probability():
     torch = pytest.importorskip("torch")
 
     class Fake(torch.nn.Module):
-        def forward(self, x, age, sex):
+        def forward(self, x, age, gender):
             # every crop scores "shaft" highest
             return torch.tensor([[0.1, 0.2, 3.0]] * x.shape[0])
 

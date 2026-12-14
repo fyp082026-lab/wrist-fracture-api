@@ -8,7 +8,7 @@ account and scan on a website.
 | --- | --- | --- | --- |
 | API server + AI models | `analysis_server/` | Mobile app and admin website | Docker on AWS EC2, behind nginx at `https://wristfracture.duckdns.org` |
 | Admin website | `admin_website/` | Admins | `https://wristfracture.duckdns.org/admin/` |
-| Mobile app | `clinician_mobile_app/` | Users | Android APK built by CI (Expo / React Native) |
+| Mobile app | `user_mobile_app/` | Users | Android APK built by CI (Expo / React Native) |
 | Database setup | `database_schema/schema.sql` | - | Supabase (auth, Postgres, X-ray storage) |
 
 ## Roles: one table, decided in code
@@ -22,7 +22,7 @@ in application code, which reads `profiles.role`:
 | Where | Code | Rule |
 | --- | --- | --- |
 | API server | `get_role()` in `analysis_server/main.py` | `/analyze` only for `user`; `/admin/api/*` only for `admin` (`require_admin` in `analysis_server/admin.py`) |
-| Mobile app | `getRole()` in `clinician_mobile_app/app_logic/account.ts` | an `admin` account is refused and sent to the website |
+| Mobile app | `getRole()` in `user_mobile_app/app_logic/account.ts` | an `admin` account is refused and sent to the website |
 | Admin website | `App.tsx` calls `/admin/api/me` | a `user` account is refused (403) and signed out |
 
 **Make someone an admin:** Supabase → Table Editor → `profiles` → set their `role` to `admin`.
@@ -102,7 +102,7 @@ app), and the app accepts small rounding errors in result values instead of reje
 ## Local development
 
 ```bash
-cd clinician_mobile_app && npm ci && npm start          # Expo; scan the QR code with Expo Go
+cd user_mobile_app && npm ci && npm start          # Expo; scan the QR code with Expo Go
 npm run check                             # typecheck + lint + tests
 cd admin_website && npm ci && npm run dev         # http://localhost:5173/admin/ (API proxied to the live server)
 pip install -r requirements-dev.txt -r requirements.txt && python -m pytest analysis_server_tests
@@ -110,5 +110,5 @@ pip install -r requirements-dev.txt -r requirements.txt && python -m pytest anal
 
 On Windows PowerShell, use `npm.cmd` / `npx.cmd` if script execution is disabled.
 
-`clinician_mobile_app/.env` and `admin_website/.env` hold only **public** values (Supabase URL, publishable key, API URL).
+`user_mobile_app/.env` and `admin_website/.env` hold only **public** values (Supabase URL, publishable key, API URL).
 The service-role key lives only on the server.

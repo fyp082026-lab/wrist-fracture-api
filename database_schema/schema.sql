@@ -67,15 +67,61 @@ create table if not exists public.patients (
   id           uuid primary key default gen_random_uuid(),
   user_id      uuid not null default auth.uid() references auth.users (id) on delete cascade,
   patient_code text,
-  sex          text not null check (sex in ('M', 'F')),
+  -- "sex" is kept for builds of the app from before the rename; it always equals
+  -- "gender" (see the trigger below). Drop "sex" once no such build is in use.
+  sex          text not null constraint patients_sex_check check (sex in ('M', 'F')),
+  gender       text not null constraint patients_gender_check check (gender in ('M', 'F')),
   age_months   integer not null check (age_months between 1 and 240),
   created_at   timestamptz not null default now()
 );
+-- Keep the two columns equal. An insert that sets only one of them fills the other.
+-- An update changes the other column to match whichever one was changed.
+-- If a write sets the two to different values, it is refused rather than guessed.
+create or replace function public.sync_patient_gender_sex()
+returns trigger
+language plpgsql
+as $$
+declare
+  gender_changed boolean;
+  sex_changed boolean;
+begin
+  if tg_op = 'INSERT' then
+    if new.gender is null then
+      new.gender := new.sex;
+    elsif new.sex is null then
+      new.sex := new.gender;
+    elsif new.gender <> new.sex then
+      raise exception 'patients.gender (%) and patients.sex (%) do not match', new.gender, new.sex
+        using errcode = 'check_violation';
+    end if;
+  else
+    gender_changed := new.gender is distinct from old.gender;
+    sex_changed := new.sex is distinct from old.sex;
+    if gender_changed and sex_changed then
+      if new.gender <> new.sex then
+        raise exception 'patients.gender (%) and patients.sex (%) do not match', new.gender, new.sex
+          using errcode = 'check_violation';
+      end if;
+    elsif gender_changed then
+      new.sex := new.gender;
+    elsif sex_changed then
+      new.gender := new.sex;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists patients_sync_gender_sex on public.patients;
+create trigger patients_sync_gender_sex
+  before insert or update on public.patients
+  for each row execute function public.sync_patient_gender_sex();
+
 create index if not exists patients_user_id_idx on public.patients (user_id);
 create unique index if not exists patients_user_code_unique
   on public.patients (user_id, patient_code) where patient_code is not null;
 
--- Codes are assigned by the database, never typed in: the next free P-#### for each clinician.
+-- Codes are assigned by the database, never typed in: the next free P-#### for each user.
 create or replace function public.assign_patient_code() returns trigger language plpgsql as $function$
 begin
   new.patient_code := 'P-' || lpad((coalesce((select max(substring(patient_code from '^P-([0-9]+)$')::int) from public.patients where user_id = new.user_id), 0) + 1)::text, 4, '0');

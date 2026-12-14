@@ -32,7 +32,7 @@ def test_real_models_match_the_golden_result():
     image = Image.open(IMAGE).convert("RGB")
     boxes = inference.detect_fractures(image)
     top = max((b[0] for b in boxes), default=0.0)
-    months = inference.predict_bone_age(image, expected["sex"])
+    months = inference.predict_bone_age(image, expected.get("gender", expected.get("sex")))  # old files use "sex"
 
     assert (top >= 0.25) == expected["fracture_detected"], f"fracture decision changed (top confidence {top:.3f})"
     assert abs(top - expected["top_confidence"]) <= 0.02, f"fracture confidence moved: {top:.3f}"

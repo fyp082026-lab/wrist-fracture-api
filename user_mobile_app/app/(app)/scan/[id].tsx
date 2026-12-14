@@ -167,7 +167,7 @@ export default function ScanResult() {
       <Card style={{ marginTop: SPACING.base, marginBottom: SPACING.lg }}>
         <Row label="Patient code" value={p?.patient_code || 'None'} />
         <Row label="Age" value={p ? formatAgeMonths(p.age_months) : 'Unknown'} />
-        <Row label="Sex" value={p ? (p.sex === 'F' ? 'Female' : 'Male') : 'Unknown'} />
+        <Row label="Gender" value={p ? (p.gender === 'F' ? 'Female' : 'Male') : 'Unknown'} />
       </Card>
 
       <View style={{ gap: SPACING.sm }}>

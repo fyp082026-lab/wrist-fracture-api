@@ -13,7 +13,7 @@ import { supabase } from '@/app_logic/supabase';
 import {
   type AnalysisMode,
   type AnalysisResultRow,
-  type PatientSex,
+  type PatientGender,
   type ScanStatus,
   STORAGE_BUCKET,
   parseAnalysisResultRow,
@@ -28,7 +28,7 @@ export interface PatientSummary {
   id: string;
   patient_code: string | null;
   age_months: number;
-  sex: PatientSex;
+  gender: PatientGender;
 }
 
 /** One scan as shown in a list (Home, History). Returned by listScans(). */
@@ -68,7 +68,7 @@ async function patientsById(ids: (string | null)[]): Promise<Map<string, Patient
   if (unique.length === 0) return new Map();
   const { data, error } = await supabase
     .from('patients')
-    .select('id, patient_code, age_months, sex')
+    .select('id, patient_code, age_months, gender')
     .in('id', unique);
   if (error) fail(error, 'Could not load patient details.');
   return new Map((data ?? []).map((p) => [p.id as string, p as PatientSummary]));

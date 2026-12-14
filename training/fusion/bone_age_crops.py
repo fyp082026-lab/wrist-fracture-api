@@ -1,7 +1,7 @@
 """Fusion AI data step (D5): bone age for every radiograph that has a crop.
 
 Runs the same bone-age model the server uses (analysis_server/inference.py) on each
-full radiograph, with its sex. Output: CROP_DIR/bone_age.csv (stem, bone_age_months,
+full radiograph, with its gender. Output: CROP_DIR/bone_age.csv (stem, bone_age_months,
 status). Restartable: stems already in the output file are skipped.
 Chronological age stays in the manifest (age_months) for comparison.
 
@@ -27,7 +27,7 @@ def main():
     manifest = list(csv.DictReader(open(os.path.join(CROP_DIR, "manifest.csv"), encoding="utf-8")))
     stems = {}
     for r in manifest:
-        stems.setdefault(r["stem"], r["sex"])
+        stems.setdefault(r["stem"], r["sex"])  # column name kept as in the CSV
     done = set()
     if os.path.exists(OUT):
         done = {r["stem"] for r in csv.DictReader(open(OUT, encoding="utf-8"))}
@@ -45,13 +45,13 @@ def main():
             wr.writeheader()
         t0 = time.time()
         for i, stem in enumerate(todo, 1):
-            sex = stems[stem]
-            if stem not in images or sex not in ("M", "F"):
-                wr.writerow({"stem": stem, "bone_age_months": "", "status": "no image or sex"})
+            gender = stems[stem]
+            if stem not in images or gender not in ("M", "F"):
+                wr.writerow({"stem": stem, "bone_age_months": "", "status": "no image or gender"})
                 continue
             try:
                 img = to_gray8(Image.open(images[stem])).convert("RGB")
-                months = inference.predict_bone_age(img, sex)
+                months = inference.predict_bone_age(img, gender)
                 wr.writerow({"stem": stem, "bone_age_months": round(float(months), 1), "status": "ok"})
             except Exception as e:  # keep going; one bad image must not stop the run
                 wr.writerow({"stem": stem, "bone_age_months": "", "status": f"error: {e}"[:120]})

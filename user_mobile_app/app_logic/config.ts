@@ -8,7 +8,7 @@
  * .env is impossible to miss. In production builds the problems are logged and
  * the affected features fail with friendly errors instead of crashing.
  *
- * FLOW: values in clinician_mobile_app/.env -> loadConfig() -> `config` ->
+ * FLOW: values in user_mobile_app/.env -> loadConfig() -> `config` ->
  * supabase.ts (Supabase address and key) and analysis.ts (analysis server address).
  */
 
@@ -82,7 +82,7 @@ function loadConfig(): AppConfig {
   if (errors.length > 0) {
     const message = `[config] Invalid environment configuration:\n- ${errors.join(
       '\n- '
-    )}\nCheck clinician_mobile_app/.env and restart Metro with --clear.`;
+    )}\nCheck user_mobile_app/.env and restart Metro with --clear.`;
     if (__DEV__) {
       throw new Error(message);
     }

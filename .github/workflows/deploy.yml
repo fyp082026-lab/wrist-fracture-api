@@ -3,10 +3,10 @@ name: CI/CD
 on:
   push:
     branches: [main, "feat/**", "fix/**"]
-    paths-ignore: ["clinician_mobile_app/**", ".github/workflows/mobile.yml"]
+    paths-ignore: ["user_mobile_app/**", ".github/workflows/mobile.yml"]
   pull_request:
     branches: [main]
-    paths-ignore: ["clinician_mobile_app/**", ".github/workflows/mobile.yml"]
+    paths-ignore: ["user_mobile_app/**", ".github/workflows/mobile.yml"]
   workflow_dispatch:
 
 permissions:

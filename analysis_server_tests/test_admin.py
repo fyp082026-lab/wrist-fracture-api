@@ -13,7 +13,7 @@ TABLES = {
         {"id": U1, "full_name": "User One", "hospital": "City Clinic", "role": "user"},
         {"id": ADMIN, "full_name": "Boss", "hospital": None, "role": "admin"},
     ],
-    "patients": [{"id": "p1", "patient_code": "P-1", "age_months": 96, "sex": "M"}],
+    "patients": [{"id": "p1", "patient_code": "P-1", "age_months": 96, "gender": "M"}],
     "scans": [
         {"id": "s1", "user_id": U1, "patient_id": "p1", "status": "completed", "analysis_mode": "both", "image_path": "u1/s1.jpg", "created_at": "2026-10-25T10:00:00+00:00"},
         {"id": "s2", "user_id": U1, "patient_id": "p1", "status": "failed", "analysis_mode": "both", "image_path": "u1/s2.jpg", "created_at": "2026-10-24T10:00:00+00:00"},

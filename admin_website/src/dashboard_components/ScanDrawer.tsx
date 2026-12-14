@@ -97,7 +97,7 @@ export function ScanDrawer({ scanId, onClose }: { scanId: string; onClose: () =>
             <dl className="kv">
               <dt>Patient code</dt><dd>{detail.patient?.patient_code || 'None'}</dd>
               <dt>Patient age</dt><dd className="num">{formatMonths(detail.patient?.age_months)}</dd>
-              <dt>Sex</dt><dd>{detail.patient?.sex === 'F' ? 'Female' : detail.patient?.sex === 'M' ? 'Male' : 'Unknown'}</dd>
+              <dt>Gender</dt><dd>{detail.patient?.gender === 'F' ? 'Female' : detail.patient?.gender === 'M' ? 'Male' : 'Unknown'}</dd>
               <dt>User</dt><dd>{detail.user_email ?? 'Unknown'}</dd>
               <dt>Created</dt><dd>{formatDate(detail.scan.created_at)}</dd>
               <dt>Scan ID</dt><dd className="num muted" style={{ wordBreak: 'break-all' }}>{detail.scan.id}</dd>

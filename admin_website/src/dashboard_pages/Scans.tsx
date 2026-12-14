@@ -96,7 +96,7 @@ export function Scans({
                   <td>
                     <div>{r.patient_code || <span className="muted">No code</span>}</div>
                     <div className="muted num">
-                      {r.patient_age_months != null ? formatMonths(r.patient_age_months) : '?'} · {r.patient_sex ?? '?'}
+                      {r.patient_age_months != null ? formatMonths(r.patient_age_months) : '?'} · {r.patient_gender ?? '?'}
                     </div>
                   </td>
                   <td>{MODE_LABEL[r.analysis_mode ?? 'both']}</td>

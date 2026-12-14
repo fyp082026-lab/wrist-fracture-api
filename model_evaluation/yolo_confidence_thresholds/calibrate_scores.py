@@ -7,7 +7,7 @@ the VALIDATION split, then checks it on the TEST split.
 
 It needs no numpy or sklearn (plain Python), and it does not change any decision:
 the mapping is increasing, so the ranking and the sensitivity/specificity at a
-matched cut-off stay the same. What changes is the number shown to the clinician.
+matched cut-off stay the same. What changes is the number shown to the user.
 
 Usage: python calibrate_scores.py image_scores.csv
 Input:  image_scores.csv from evaluate_confidence.py (split, has_fracture, max_conf)

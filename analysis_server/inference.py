@@ -35,12 +35,15 @@ yolo_model = YOLO(YOLO_PATH)
 IMG = 384
 Y_MEAN = 127.1987533569336
 Y_STD = 41.25189971923828
-SEX_CODE = {"M": 1.0, "F": 0.0}
+GENDER_CODE = {"M": 1.0, "F": 0.0}
+
+
+from analysis_server.checkpoint_keys import remap_legacy_gender_keys  # noqa: E402
 
 
 class BoneAgeNet(nn.Module):
     """The bone age network: EfficientNet-B3 reads the X-ray, a small layer reads
-    the sex, and a final layer combines both into one number.
+    the gender, and a final layer combines both into one number.
     Used by predict_bone_age(); the layout must match the trained weights file."""
 
     def __init__(self):
@@ -48,16 +51,16 @@ class BoneAgeNet(nn.Module):
         self.backbone = timm.create_model(
             "efficientnet_b3", pretrained=False, num_classes=0, in_chans=1
         )
-        self.sex = nn.Sequential(nn.Linear(1, 32), nn.ReLU())
+        self.gender = nn.Sequential(nn.Linear(1, 32), nn.ReLU())
         self.head = nn.Sequential(
             nn.Linear(1536 + 32, 256), nn.ReLU(), nn.Dropout(0.2), nn.Linear(256, 1)
         )
 
-    def forward(self, x, sex):
-        # x = prepared X-ray, sex = 1.0 (M) / 0.0 (F). Returns a standardised age
+    def forward(self, x, gender):
+        # x = prepared X-ray, gender = 1.0 (M) / 0.0 (F). Returns a standardised age
         # (z-score) to predict_bone_age(), which converts it to months.
         f = self.backbone(x)
-        s = self.sex(sex)
+        s = self.gender(gender)
         return self.head(torch.cat([f, s], dim=1)).squeeze(1)
 
 
@@ -86,6 +89,7 @@ try:
     if os.path.exists(BONE_PATH):
         bone_model = BoneAgeNet()
         state = torch.load(BONE_PATH, map_location="cpu", weights_only=True)
+        state = remap_legacy_gender_keys(state)
         bone_model.load_state_dict(state, strict=True)
         bone_model.eval().to(device)
     else:
@@ -163,10 +167,10 @@ def preprocess_xray(gray):
     return out
 
 
-def predict_bone_age(image, sex):
+def predict_bone_age(image, gender):
     """Estimates bone age in months with the EfficientNet model.
 
-    Input: the X-ray image and patient sex ("M"/"F") from main.py /analyze.
+    Input: the X-ray image and patient gender ("M"/"F") from main.py /analyze.
     Result goes to: /analyze -> results.build_result() -> results.safe_bone_age(),
     then the app and admin website show it as "Xy Ym".
     """
@@ -175,7 +179,10 @@ def predict_bone_age(image, sex):
     x = preprocess_xray(gray).astype(np.float32) / 255.0
     x = (x - 0.5) / 0.5
     x = torch.from_numpy(x)[None, None].to(device)
-    s = torch.tensor([[SEX_CODE.get(sex.upper(), 1.0)]], dtype=torch.float32, device=device)
+    if gender not in GENDER_CODE:
+        # Never guess a gender: the server refuses the request before this point too.
+        raise ValueError(f"Patient gender must be 'M' or 'F', got {gender!r}")
+    s = torch.tensor([[GENDER_CODE[gender]]], dtype=torch.float32, device=device)
     # Run the model, then turn its standardised output back into months.
     with torch.inference_mode():
         z = float(bone_model(x, s).item())

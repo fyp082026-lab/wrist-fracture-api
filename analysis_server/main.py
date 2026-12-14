@@ -18,9 +18,9 @@ import time
 
 from fastapi import FastAPI, Header, HTTPException, Depends
 from PIL import Image
-from typing import Literal
+from typing import Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from supabase import create_client
 
 from analysis_server.supabase_check import SupabaseProbe, is_api_key_error
@@ -75,18 +75,45 @@ class ImageTooSmall(Exception):
         )
 
 
+GENDER_MISSING_MESSAGE = (
+    "Patient gender is missing. Please update the app to the latest version "
+    "so the patient's gender is sent with the scan."
+)
+GENDER_MISMATCH_MESSAGE = (
+    "The gender sent with the scan does not match the patient record. Please update the app."
+)
+
+
 class AnalyzeRequest(BaseModel):
     """The JSON body the mobile app sends to POST /analyze (built in
     app_logic/analysis.ts). FastAPI validates it and hands it to analyze()."""
 
     scan_id: str
     image_path: str
-    # Read but ignored: age and sex come from the patient row. Kept so older app versions still parse.
+    # Age comes from the patient row; the value sent here is read but not used.
     patient_age_months: int = 84
-    patient_sex: str = "M"
+    # The gender, "M" or "F". Current app builds send patient_gender; builds from before
+    # the rename send the same value as patient_sex. Either name is accepted. A request
+    # with neither is refused, and it must agree with the patient row.
+    patient_gender: Optional[Literal["M", "F"]] = None
+    patient_sex: Optional[Literal["M", "F"]] = None
     # fracture = YOLOv8 only, bone_age = EfficientNet only, both = both models.
     # Older app versions do not send it and get both.
     analysis_mode: Literal["fracture", "bone_age", "both", "fusion"] = "both"
+
+    @model_validator(mode="after")
+    def _gender_is_sent_clearly(self):
+        if self.patient_gender is None and self.patient_sex is None:
+            raise ValueError(GENDER_MISSING_MESSAGE)
+        if (self.patient_gender is not None and self.patient_sex is not None
+                and self.patient_gender != self.patient_sex):
+            raise ValueError("patient_gender and patient_sex do not match. Please update the app.")
+        return self
+
+    @property
+    def gender(self) -> str:
+        """The gender sent with the request, "M" or "F"."""
+        return self.patient_gender or self.patient_sex
 
 
 def verify_token(authorization: str = Header(...)):
@@ -184,16 +211,18 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
     if not scan.data:
         raise HTTPException(403, "Scan not found")
     scan_row = scan.data[0]
-    # Age and sex come from the patient row, never from the request.
+    # Age and gender come from the patient row, never from the request.
     patient = (
-        supabase.table("patients").select("age_months, sex")
+        supabase.table("patients").select("age_months, gender")
         .eq("id", scan_row["patient_id"]).eq("user_id", user.id).execute()
     )
     if not patient.data:
         raise HTTPException(422, "The scan has no patient record")
     patient_row = patient.data[0]
-    if patient_row.get("sex") not in ("M", "F"):
-        raise HTTPException(422, "The patient's sex must be M or F")
+    if patient_row.get("gender") not in ("M", "F"):
+        raise HTTPException(422, "The patient's gender must be M or F")
+    if req.gender != patient_row["gender"]:
+        raise HTTPException(422, GENDER_MISMATCH_MESSAGE)
     image_path = scan_row["image_path"]  # the stored path, not the one in the request
     if not image_path or not image_path.startswith(f"{user.id}/"):
         raise HTTPException(403, "Not your image")
@@ -226,7 +255,7 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
         # Only the models the user chose are run.
         raw_boxes = inference.detect_fractures(image) if run["fracture"] else None
         bone_age = (
-            inference.predict_bone_age(image, patient_row["sex"])
+            inference.predict_bone_age(image, patient_row["gender"])
             if run["bone_age"] else None
         )
 
@@ -238,7 +267,7 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
             box_types = fusion.classify_boxes(
                 fusion_model, image.convert("L"),
                 [(x1, y1, x2, y2) for _, x1, y1, x2, y2 in raw_boxes],
-                bone_age, patient_row["sex"], inference.FUSION_CLASSES,
+                bone_age, patient_row["gender"], inference.FUSION_CLASSES,
             )
 
         # STEP 5 - shape the raw numbers: `payload` is saved to the database,

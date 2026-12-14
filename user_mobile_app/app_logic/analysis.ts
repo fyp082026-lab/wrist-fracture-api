@@ -29,7 +29,7 @@ import {
   type AnalyzeResponse,
   ContractError,
   DEFAULT_CLINICAL_DISCLAIMER,
-  type PatientSex,
+  type PatientGender,
   STORAGE_BUCKET,
   type ScanStatus,
   NEW_SCAN_DEFAULT_MODE,
@@ -82,7 +82,7 @@ export class AnalysisServiceError extends Error {
 /** Patient details typed on the scan form; saved to the `patients` table by ensureScanRecord(). */
 export interface PatientInput {
   ageMonths: number;
-  sex: PatientSex;
+  gender: PatientGender;
   /** Optional pseudonymous code; never a name. */
   code?: string;
 }
@@ -127,7 +127,7 @@ export function newScanId(): string {
 
 /** Returns a user-facing problem, or null when the values may be sent to the model.
  * Used by the scan form (before submitting) and by ensureScanRecord() below. */
-export function validatePatient(ageMonths: unknown, sex: unknown): string | null {
+export function validatePatient(ageMonths: unknown, gender: unknown): string | null {
   if (
     typeof ageMonths !== 'number' ||
     !Number.isInteger(ageMonths) ||
@@ -136,8 +136,8 @@ export function validatePatient(ageMonths: unknown, sex: unknown): string | null
   ) {
     return 'Patient age is missing or invalid. Please re-enter the patient details.';
   }
-  if (sex !== 'M' && sex !== 'F') {
-    return 'Patient biological sex is missing. Please re-enter the patient details.';
+  if (gender !== 'M' && gender !== 'F') {
+    return 'Patient gender is missing. Please re-enter the patient details.';
   }
   return null;
 }
@@ -314,7 +314,7 @@ async function ensureScanRecord(
 ): Promise<ScanRecord> {
   const { data: existing, error: readError } = await supabase
     .from('scans')
-    .select('status, image_path, analysis_mode, patients(age_months, sex, patient_code)')
+    .select('status, image_path, analysis_mode, patients(age_months, gender, patient_code)')
     .eq('id', scanId)
     .maybeSingle();
   if (readError) throw dbFailure(readError, MESSAGES.recordFailed);
@@ -322,13 +322,13 @@ async function ensureScanRecord(
   // Case 1 - the scan already exists (a retry): reuse its stored patient values and mode.
   if (existing) {
     const p: any = Array.isArray(existing.patients) ? existing.patients[0] : existing.patients;
-    const stored = { ageMonths: p?.age_months, sex: p?.sex };
-    const problem = validatePatient(stored.ageMonths, stored.sex);
+    const stored = { ageMonths: p?.age_months, gender: p?.gender };
+    const problem = validatePatient(stored.ageMonths, stored.gender);
     if (problem) throw new AnalysisServiceError('invalid_input', problem);
     return {
       status: existing.status as ScanStatus,
       imagePath: existing.image_path,
-      patient: { ageMonths: stored.ageMonths, sex: stored.sex, code: p?.patient_code },
+      patient: { ageMonths: stored.ageMonths, gender: stored.gender, code: p?.patient_code },
       mode: toAnalysisMode(existing.analysis_mode),
     };
   }
@@ -340,7 +340,7 @@ async function ensureScanRecord(
       'Patient details are missing. Please start the scan again.'
     );
   }
-  const problem = validatePatient(patient.ageMonths, patient.sex);
+  const problem = validatePatient(patient.ageMonths, patient.gender);
   if (problem) throw new AnalysisServiceError('invalid_input', problem);
 
   const { data: patientRow, error: patientError } = await supabase
@@ -348,7 +348,7 @@ async function ensureScanRecord(
     .insert({
       user_id: userId,
       age_months: patient.ageMonths,
-      sex: patient.sex,
+      gender: patient.gender,
     })
     .select('id, patient_code')
     .single();
@@ -634,7 +634,7 @@ export async function runAnalysisPipeline(input: AnalysisInput): Promise<Analyze
     scan_id: scanId,
     image_path: scan.imagePath,
     patient_age_months: ageMonths,
-    patient_sex: scan.patient.sex,
+    patient_gender: scan.patient.gender,
     analysis_mode: scan.mode,
   };
 

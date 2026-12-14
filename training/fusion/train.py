@@ -36,8 +36,8 @@ class Crops(Dataset):
         if self.augment:
             img = self.aug(img)
         age = float(r["bone_age_months"]) if r.get("bone_age_months") else 0.0
-        sex = 1 if r.get("sex") == "M" else 0
-        return TO_TENSOR(img), torch.tensor(age), torch.tensor(sex), CLASSES.index(r["class"])
+        gender = 1 if r.get("sex") == "M" else 0  # column name kept as in the CSV
+        return TO_TENSOR(img), torch.tensor(age), torch.tensor(gender), CLASSES.index(r["class"])
 
 
 def load(split):
@@ -51,7 +51,7 @@ def main():
     ap.add_argument("--subset", type=int, default=0, help="rows per split (0 = all)")
     ap.add_argument("--batch", type=int, default=32)
     ap.add_argument("--lr", type=float, default=3e-4)
-    ap.add_argument("--fusion", action="store_true", help="use bone age and sex (needs bone_age_months)")
+    ap.add_argument("--fusion", action="store_true", help="use bone age and gender (needs bone_age_months)")
     ap.add_argument("--out", default="runs/fusion_report.json")
     ap.add_argument("--save", default="", help="optional path to save the trained weights (state_dict)")
     a = ap.parse_args()
@@ -72,9 +72,9 @@ def main():
     dl = DataLoader(Crops(train_rows, augment=True), batch_size=a.batch, shuffle=True)
     for epoch in range(a.epochs):
         model.train(); total = 0.0
-        for x, age, sex, y in dl:
+        for x, age, gender, y in dl:
             opt.zero_grad()
-            loss = loss_fn(model(x, age, sex), y)
+            loss = loss_fn(model(x, age, gender), y)
             loss.backward(); opt.step()
             total += loss.item() * len(y)
         print(f"epoch {epoch + 1}: train loss {total / len(train_rows):.4f}")
@@ -84,8 +84,8 @@ def main():
         torch.save(model.state_dict(), a.save)
     model.eval(); yt, yp = [], []
     with torch.no_grad():
-        for x, age, sex, y in DataLoader(Crops(val_rows), batch_size=64):
-            yp += model(x, age, sex).argmax(1).tolist(); yt += y.tolist()
+        for x, age, gender, y in DataLoader(Crops(val_rows), batch_size=64):
+            yp += model(x, age, gender).argmax(1).tolist(); yt += y.tolist()
     rep = report(yt, yp)
     rep.update({"mode": "fusion" if a.fusion else "crop-only", "epochs": a.epochs,
                 "train_rows": len(train_rows), "val_rows": len(val_rows)})

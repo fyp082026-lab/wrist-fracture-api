@@ -1,6 +1,6 @@
 """One fracture-type list everywhere: the shared contract file must match the database migration.
 
-The app's own list is checked against the same file in clinician_mobile_app/app_logic_tests.
+The app's own list is checked against the same file in user_mobile_app/app_logic_tests.
 """
 import json
 import pathlib

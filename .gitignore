@@ -23,14 +23,14 @@ node_modules/
 admin_website/dist/
 
 # Mobile build output
-clinician_mobile_app/android/
-clinician_mobile_app/ios/
-clinician_mobile_app/.expo/
+user_mobile_app/android/
+user_mobile_app/ios/
+user_mobile_app/.expo/
 *.apk
 
 # Public client config is committed on purpose (see the files themselves)
 !admin_website/.env
-!clinician_mobile_app/.env
+!user_mobile_app/.env
 
 # Local tool config
 .claude/

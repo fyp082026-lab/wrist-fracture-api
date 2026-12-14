@@ -86,7 +86,7 @@ def build_admin_router(supabase, verify_token, get_role):
         ids = [i for i in set(ids) if i]
         if not ids:
             return {}
-        rows = _rows(supabase.table("patients").select("id, patient_code, age_months, sex").in_("id", ids).execute())
+        rows = _rows(supabase.table("patients").select("id, patient_code, age_months, gender").in_("id", ids).execute())
         return {r["id"]: r for r in rows}
 
     def results_for(scan_ids):
@@ -166,7 +166,7 @@ def build_admin_router(supabase, verify_token, get_role):
                 "user_email": emails.get(r["user_id"]),
                 "patient_code": p.get("patient_code"),
                 "patient_age_months": p.get("age_months"),
-                "patient_sex": p.get("sex"),
+                "patient_gender": p.get("gender"),
                 "fracture_detected": res_row.get("fracture_detected"),
                 "confidence": res_row.get("confidence"),
                 "bone_age_months": res_row.get("bone_age_months"),

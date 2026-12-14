@@ -57,7 +57,7 @@ export interface ScanRow {
   user_email: string | null;
   patient_code: string | null;
   patient_age_months: number | null;
-  patient_sex: 'M' | 'F' | null;
+  patient_gender: 'M' | 'F' | null;
   fracture_detected: boolean | null;
   confidence: number | null;
   bone_age_months: number | null;
@@ -84,7 +84,7 @@ export const FRACTURE_TYPE_NAMES: Record<FractureType, string> = {
 /** Everything about one scan, as sent by GET /admin/api/scans/{id}. Shown by ScanDrawer.tsx. */
 export interface ScanDetail {
   scan: { id: string; user_id: string; status: ScanStatus; analysis_mode: AnalysisMode | null; created_at: string; image_path: string };
-  patient: { patient_code: string | null; age_months: number | null; sex: 'M' | 'F' | null } | null;
+  patient: { patient_code: string | null; age_months: number | null; gender: 'M' | 'F' | null } | null;
   result: {
     analysis_mode?: AnalysisMode | null;
     /** null when fracture detection was not run. */

@@ -29,7 +29,7 @@ export function ScanRow({ item }: { item: ScanListItem }) {
           <Text style={[styles.meta, TABULAR_NUMBERS]}>{formatFullScanDate(Date.parse(item.created_at))}</Text>
         </View>
         <Text style={[styles.meta, TABULAR_NUMBERS]}>
-          {p ? `${formatAgeMonths(p.age_months)} · ${p.sex === 'F' ? 'Female' : 'Male'}` : 'Patient details unavailable'}
+          {p ? `${formatAgeMonths(p.age_months)} · ${p.gender === 'F' ? 'Female' : 'Male'}` : 'Patient details unavailable'}
           {` · ${ANALYSIS_MODE_INFO[item.mode].title}`}
         </Text>
         {item.status === 'completed' && item.result && !runsFracture(item.mode) ? (

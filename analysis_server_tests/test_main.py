@@ -67,7 +67,7 @@ def test_me_returns_role_from_profiles(monkeypatch):
 
 def test_analyze_is_for_users_only(monkeypatch):
     c = TestClient(load_app(monkeypatch, tokens).app)
-    body = {"scan_id": "s1", "image_path": "u1/s1.jpg", "patient_age_months": 96, "patient_sex": "M"}
+    body = {"scan_id": "s1", "image_path": "u1/s1.jpg", "patient_age_months": 96, "patient_gender": "M"}
     assert c.post("/analyze", json=body, headers={"Authorization": "Bearer admin-token"}).status_code == 403
     # A user passes the role check; without the models the server answers 503, not a crash.
     assert c.post("/analyze", json=body, headers={"Authorization": "Bearer user-token"}).status_code == 503
@@ -107,12 +107,12 @@ def fake_analysis_app(monkeypatch, reject_status=(), size=(600, 800), scan_statu
     import io
     from PIL import Image
     main = load_app(monkeypatch, tokens)
-    patient = patient or {"id": "p1", "user_id": "u1", "age_months": 96, "sex": "M"}
+    patient = patient or {"id": "p1", "user_id": "u1", "age_months": 96, "gender": "M"}
     db = {"profiles": [{"id": k, "role": v} for k, v in PROFILES.items()],
           "scans": [{"id": "s1", "user_id": "u1", "image_path": "u1/s1.jpg",
                      "patient_id": patient["id"], "status": scan_status}],
           "patients": [patient],
-          "writes": [], "downloads": [], "reject_status": set(reject_status)}
+          "writes": [], "downloads": [], "genders": [], "reject_status": set(reject_status)}
     calls = []
     png = io.BytesIO()
     Image.new("RGB", size).save(png, "PNG")
@@ -133,7 +133,7 @@ def fake_analysis_app(monkeypatch, reject_status=(), size=(600, 800), scan_statu
     ))
     monkeypatch.setattr(main, "inference", SimpleNamespace(
         detect_fractures=detect,
-        predict_bone_age=lambda _img, _sex: calls.append("bone") or 97.4,
+        predict_bone_age=lambda _img, g: (db["genders"].append(g), calls.append("bone"), 97.4)[2],
         bone_model=object() if bone_loaded else None,
         fusion_model=object() if fusion_loaded else None,
         FUSION_CLASSES=("physeal", "metaphyseal", "shaft")))
@@ -141,7 +141,7 @@ def fake_analysis_app(monkeypatch, reject_status=(), size=(600, 800), scan_statu
 
 
 def analyze(c, mode=None):
-    body = {"scan_id": "s1", "image_path": "u1/s1.jpg", "patient_age_months": 96, "patient_sex": "M"}
+    body = {"scan_id": "s1", "image_path": "u1/s1.jpg", "patient_age_months": 96, "patient_gender": "M"}
     if mode:
         body["analysis_mode"] = mode
     return c.post("/analyze", json=body, headers={"Authorization": "Bearer user-token"})
@@ -184,17 +184,71 @@ def test_too_small_image_is_refused_before_any_model_runs(monkeypatch):
     assert not any(t == "analysis_results" for t, _ in db["writes"])
 
 
+def post_analyze(c, **gender_fields):
+    """POST /analyze with the given gender fields only (none = the gender is left out)."""
+    body = {"scan_id": "s1", "image_path": "u1/s1.jpg", "patient_age_months": 30, **gender_fields}
+    return c.post("/analyze", json=body, headers={"Authorization": "Bearer user-token"})
+
+
 def test_stored_image_path_and_patient_come_from_the_database(monkeypatch):
-    c, db, calls = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 120, "sex": "F"})
-    r = c.post("/analyze", json={"scan_id": "s1", "image_path": "u1/s1.jpg", "patient_age_months": 30, "patient_sex": "M"},
-               headers={"Authorization": "Bearer user-token"})
+    c, db, calls = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 120, "gender": "F"})
+    r = post_analyze(c, patient_gender="F")
     assert r.status_code == 200, r.text
     assert db["downloads"] == ["u1/s1.jpg"]
+    assert db["genders"] == ["F"]  # the model gets the gender from the patient row
     assert r.json()["chronological_age_formatted"].startswith("10y")
 
 
-def test_invalid_patient_sex_is_422_and_nothing_runs(monkeypatch):
-    c, db, calls = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 96, "sex": "X"})
+def test_male_gender_reaches_the_model(monkeypatch):
+    c, db, _ = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 96, "gender": "M"})
+    r = post_analyze(c, patient_gender="M")
+    assert r.status_code == 200, r.text
+    assert db["genders"] == ["M"]
+
+
+def test_female_gender_reaches_the_model(monkeypatch):
+    c, db, _ = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 96, "gender": "F"})
+    r = post_analyze(c, patient_gender="F")
+    assert r.status_code == 200, r.text
+    assert db["genders"] == ["F"]
+
+
+def test_old_patient_sex_field_is_still_accepted(monkeypatch):
+    """Builds from before the rename send patient_sex; it is checked against the row like patient_gender."""
+    for value in ("M", "F"):
+        c, db, _ = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 96, "gender": value})
+        r = post_analyze(c, patient_sex=value)
+        assert r.status_code == 200, r.text
+        assert db["genders"] == [value]
+
+
+def test_missing_gender_is_refused_before_anything_runs(monkeypatch):
+    c, db, calls = fake_analysis_app(monkeypatch)
+    r = post_analyze(c)
+    assert r.status_code == 422
+    assert "Patient gender is missing" in r.text and "update the app" in r.text
+    assert calls == [] and db["downloads"] == [] and db["genders"] == []
+    assert not any(t == "scans" for t, _ in db["writes"])
+    assert not any(t == "analysis_results" for t, _ in db["writes"])
+
+
+def test_gender_that_disagrees_with_the_record_is_refused(monkeypatch):
+    c, db, calls = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 96, "gender": "M"})
+    r = post_analyze(c, patient_gender="F")
+    assert r.status_code == 422 and "does not match the patient record" in r.text
+    assert calls == [] and db["genders"] == []
+    assert not any(t == "scans" for t, _ in db["writes"])
+
+
+def test_unknown_gender_value_is_refused(monkeypatch):
+    c, db, calls = fake_analysis_app(monkeypatch)
+    for bad in ("X", "m", ""):
+        assert post_analyze(c, patient_gender=bad).status_code == 422, bad
+    assert calls == [] and db["genders"] == []
+
+
+def test_invalid_patient_gender_is_422_and_nothing_runs(monkeypatch):
+    c, db, calls = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 96, "gender": "X"})
     r = analyze(c)
     assert r.status_code == 422 and calls == []
     assert ("scans", {"status": "analyzing", "analysis_mode": "both"}) not in db["writes"]
@@ -241,7 +295,7 @@ def test_analysis_flags_an_image_that_may_not_be_an_xray(monkeypatch):
 
 
 def analyze_mode(c, mode):
-    body = {"scan_id": "s1", "image_path": "u1/s1.jpg", "patient_age_months": 96, "patient_sex": "M", "analysis_mode": mode}
+    body = {"scan_id": "s1", "image_path": "u1/s1.jpg", "patient_age_months": 96, "patient_gender": "M", "analysis_mode": mode}
     return c.post("/analyze", json=body, headers={"Authorization": "Bearer user-token"})
 
 
@@ -255,8 +309,8 @@ def test_fusion_mode_is_refused_without_the_fusion_model(monkeypatch):
 def test_fusion_mode_reports_the_fracture_type(monkeypatch):
     from analysis_server import fusion
     seen = []
-    monkeypatch.setattr(fusion, "classify_boxes", lambda model, gray, boxes, age, sex, classes:
-                        seen.append((len(boxes), age, sex)) or [{"fracture_type": "shaft", "type_confidence": 0.61}] * len(boxes))
+    monkeypatch.setattr(fusion, "classify_boxes", lambda model, gray, boxes, age, gender, classes:
+                        seen.append((len(boxes), age, gender)) or [{"fracture_type": "shaft", "type_confidence": 0.61}] * len(boxes))
     c, db, calls = fake_analysis_app(monkeypatch, fusion_loaded=True)
     r = analyze_mode(c, "fusion")
     assert r.status_code == 200, r.text

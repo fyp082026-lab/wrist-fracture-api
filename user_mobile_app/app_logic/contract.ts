@@ -41,7 +41,7 @@ export const DEFAULT_CLINICAL_DISCLAIMER =
 
 // ─── Shared types ────────────────────────────────────────────────────────────
 
-export type PatientSex = 'M' | 'F';
+export type PatientGender = 'M' | 'F';
 /** Fracture types. Must match contracts/fracture_classes.json (checked by a test). */
 export const FRACTURE_TYPES = ['physeal', 'metaphyseal', 'shaft'] as const;
 export type FractureType = (typeof FRACTURE_TYPES)[number];
@@ -89,7 +89,7 @@ export const ANALYSIS_MODE_INFO: Record<AnalysisMode, { title: string; model: st
   bone_age: {
     title: 'Bone age',
     model: 'EfficientNet-B3',
-    description: 'Estimates skeletal age from the X-ray, sex and age.',
+    description: 'Estimates skeletal age from the X-ray, gender and age.',
   },
   both: {
     title: 'Fracture + bone age',
@@ -127,7 +127,7 @@ export interface AnalyzeRequest {
   scan_id: string;
   image_path: string;
   patient_age_months: number;
-  patient_sex: PatientSex;
+  patient_gender: PatientGender;
   analysis_mode: AnalysisMode;
 }
 
@@ -406,7 +406,7 @@ export function xrayWarningFrom(disclaimer: string | null | undefined): string |
 export function fractureTypeText(fractureType: FractureType | null, fractureDetected: boolean | null): string | null {
   if (fractureDetected !== true) return null;
   if (fractureType == null) return 'Fracture type: not available for this scan.';
-  return `Fracture type (AI estimate): ${FRACTURE_TYPE_LABELS[fractureType]}. For information only; it is not checked by a clinician here.`;
+  return `Fracture type (AI estimate): ${FRACTURE_TYPE_LABELS[fractureType]}. For information only; it is not checked by a user here.`;
 }
 
 /** The evidence sentence for a fracture finding, e.g. "98 out of 100 ... were real fractures".

@@ -2,7 +2,7 @@
 
 With a rotated or deleted key every auth call fails with "Unregistered API key"
 (or "Invalid API key"). Without this check the API answered 401 to every user,
-so the app told clinicians their session had expired.
+so the app told users their session had expired.
 
 FLOW: main.py creates one SupabaseProbe. verify_token() calls is_api_key_error()
 and mark_key_error() when a sign-in check fails; GET /health calls status() and
