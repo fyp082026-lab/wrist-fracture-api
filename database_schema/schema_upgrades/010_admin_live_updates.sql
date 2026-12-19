@@ -65,6 +65,10 @@ create trigger analysis_results_admin_signal
   after insert or update or delete on public.analysis_results
   for each statement execute function public.notify_admin_scan_changed();
 
+-- The function runs with its creator's rights, so nobody else may call it over the
+-- REST API (a visitor could otherwise make admin pages reload). Triggers still run it.
+revoke execute on function public.notify_admin_scan_changed() from public, anon, authenticated;
+
 -- 4. Only admins may receive the signal topic.
 drop policy if exists "Admins receive scan change signals" on realtime.messages;
 create policy "Admins receive scan change signals" on realtime.messages
