@@ -1,22 +1,23 @@
 /**
- * liveUpdates.ts — tells the dashboard when scans or analysis results change.
+ * liveUpdates.ts — tells the dashboard when a scan or analysis result changed.
  *
- * FLOW: Supabase Realtime (postgres_changes on `scans` and `analysis_results`)
- *   -> useScanChanges() -> onChange() -> App.tsx bumps `tick` -> Scans / AiModel
+ * FLOW: a database trigger sends a private "scan_changed" signal (migration 010,
+ *   database_schema/schema_upgrades/010_admin_live_updates.sql) ->
+ *   useScanChanges() -> onChange() -> App.tsx bumps `tick` -> Scans / AiModel
  *   reload through the analysis server, the same way the Refresh button does.
- * Realtime sends a change only when this admin's session can read the row, which
- * is what migration 010 (database_schema/schema_upgrades/010_admin_live_updates.sql)
- * allows. Data is never taken from the realtime message itself.
+ * The signal carries no data. Only a signed-in admin can subscribe to it, and
+ * admins read scan data only through the server, never directly from the tables.
  */
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from './api';
 
 /** One scan produces several writes in a row (status, result, status). Wait for the burst to end. */
 const DEBOUNCE_MS = 400;
+const TOPIC = 'admin-scan-changes';
 
 /**
- * Calls `onChange` shortly after any scan or analysis result is inserted, updated or deleted.
- * Returns true while the realtime channel is subscribed, so the page can show "Live".
+ * Calls `onChange` shortly after a scan or analysis result changes.
+ * Returns true while the private channel is subscribed, so the page can show "Live".
  * Result goes to: Dashboard in App.tsx (the Live indicator and the reload counter).
  */
 export function useScanChanges(onChange: () => void): boolean {
@@ -34,9 +35,8 @@ export function useScanChanges(onChange: () => void): boolean {
       timer = setTimeout(() => onChangeRef.current(), DEBOUNCE_MS);
     };
     const channel = supabase
-      .channel('admin-scan-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'scans' }, fire)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'analysis_results' }, fire)
+      .channel(TOPIC, { config: { private: true } })
+      .on('broadcast', { event: 'scan_changed' }, fire)
       .subscribe((status) => {
         setLive(status === 'SUBSCRIBED');
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
