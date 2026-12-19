@@ -3,10 +3,10 @@
  *
  * FLOW: training facts come from models.ts (fixed text and numbers); live numbers
  * come from api.modelStats() (GET /admin/api/models/{model}/stats) and are passed
- * to <FractureLive /> or <BoneAgeLive />; the model's scans are listed by <Scans />.
+ * to <FractureLive />, <BoneAgeLive /> or <FusionLive />; the model's scans are listed by <Scans />.
  */
 import { useEffect, useState } from 'react';
-import { api, type BoneAgeStats, type FractureStats, type ModelStats } from '../api';
+import { FRACTURE_TYPE_NAMES, api, type BoneAgeStats, type FractureStats, type FusionStats, type ModelStats } from '../api';
 import { MODELS, type ModelCard, type ModelId } from '../models';
 import { Scans, type ScanFilter } from './Scans';
 
@@ -15,11 +15,11 @@ export function AiModel({ id, tick }: { id: ModelId; tick: number }) {
   const card = MODELS[id];
   const [stats, setStats] = useState<ModelStats | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<ScanFilter>({ model: id === 'fusion' ? undefined : id });
+  const [filter, setFilter] = useState<ScanFilter>({ model: id });
 
   // Switching to another model: reset the scan filter and clear the old numbers.
   useEffect(() => {
-    setFilter({ model: id === 'fusion' ? undefined : id });
+    setFilter({ model: id });
     setStats(null);
     setError(null);
   }, [id]);
@@ -27,7 +27,6 @@ export function AiModel({ id, tick }: { id: ModelId; tick: number }) {
   // Load the live numbers. Reloads on Refresh (`tick`).
   useEffect(() => {
     let live = true;
-    if (id === 'fusion') return undefined; // no live numbers for Fusion AI yet
     api.modelStats(id).then(
       (s) => live && setStats(s),
       (e: Error) => live && setError(e.message)
@@ -61,17 +60,11 @@ export function AiModel({ id, tick }: { id: ModelId; tick: number }) {
           Every scan that ran this model, including scans that ran both models. These are not accuracy figures:
           the app does not know the true answer for real patients.
         </p>
-        {id === 'fusion' ? (
-          // The server has no live numbers for Fusion AI yet, so nothing is loaded and nothing is waited for.
-          <p className="muted">Live numbers for Fusion AI are not available yet.</p>
-        ) : (
-          <>
-            {error && <div className="banner banner-error">{error}</div>}
-            {!stats && !error && <div className="center" style={{ minHeight: 120 }}><div className="spinner" /></div>}
-            {stats?.model === 'fracture' && <FractureLive s={stats} />}
-            {stats?.model === 'bone_age' && <BoneAgeLive s={stats} />}
-          </>
-        )}
+        {error && <div className="banner banner-error">{error}</div>}
+        {!stats && !error && <div className="center" style={{ minHeight: 120 }}><div className="spinner" /></div>}
+        {stats?.model === 'fracture' && <FractureLive s={stats} />}
+        {stats?.model === 'bone_age' && <BoneAgeLive s={stats} />}
+        {stats?.model === 'fusion' && <FusionLive s={stats} />}
       </section>
 
       <div className="two-col model-notes">
@@ -94,7 +87,7 @@ export function AiModel({ id, tick }: { id: ModelId; tick: number }) {
         </section>
       </div>
 
-      {filter.model && <Scans tick={tick} filter={filter} onFilter={(f) => setFilter({ ...f, model: id === 'fusion' ? undefined : id })} />}
+      {filter.model && <Scans tick={tick} filter={filter} onFilter={(f) => setFilter({ ...f, model: id })} />}
     </div>
   );
 }
@@ -139,7 +132,7 @@ function Tile({ label, value, sub }: { label: string; value: string | number; su
 const pct = (n: number, of: number) => (of > 0 ? `${Math.round((n / of) * 100)}% of results` : undefined);
 
 /** Live fracture counts from the server. */
-function FractureLive({ s }: { s: FractureStats }) {
+function FractureLive({ s }: { s: FractureStats | FusionStats }) {
   const done = s.fracture_suggested + s.no_fracture;
   const cut = Math.round(s.low_confidence_threshold * 100);
   return (
@@ -150,6 +143,30 @@ function FractureLive({ s }: { s: FractureStats }) {
       <Tile label={`Below ${cut}% (review)`} value={s.lower_confidence} sub={pct(s.lower_confidence, s.fracture_suggested)?.replace('results', 'findings')} />
       <Tile label="Average confidence" value={s.mean_confidence != null ? `${Math.round(s.mean_confidence * 100)}%` : 'n/a'} sub="of fracture findings" />
     </div>
+  );
+}
+
+/** Live Fusion AI numbers: the fracture counts, then the suggested fracture types. */
+function FusionLive({ s }: { s: FusionStats }) {
+  const types = Object.entries(s.fracture_types).sort((a, b) => b[1] - a[1]);
+  const label = (t: string) => (t === 'not_typed' ? 'Not typed' : FRACTURE_TYPE_NAMES[t as keyof typeof FRACTURE_TYPE_NAMES] ?? t);
+  return (
+    <>
+      <FractureLive s={s} />
+      <h3 className="drawer-section">Fracture types suggested</h3>
+      {types.length === 0 ? (
+        <p className="muted">No fracture suggested by Fusion AI yet.</p>
+      ) : (
+        <ul className="rules">
+          {types.map(([t, n]) => (
+            <li key={t}>
+              <span>{label(t)}</span>
+              <strong className="num">{n}</strong>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 

@@ -185,7 +185,9 @@ def test_scans_can_be_filtered_by_model(client):
         return [s["id"] for s in client.get(f"/admin/api/scans?model={model}", headers=ADMIN_H).json()["scans"]]
     assert ids("fracture") == ["s1", "s2", "s4"]
     assert ids("bone_age") == ["s1", "s2", "s3"]
-    assert client.get("/admin/api/scans?model=fusion", headers=ADMIN_H).status_code == 400
+    # The base fixture has no Fusion scans; the Fusion filter works and is empty here.
+    assert client.get("/admin/api/scans?model=fusion", headers=ADMIN_H).status_code == 200
+    assert ids("fusion") == []
 
 
 def test_fracture_model_stats(client):
@@ -207,4 +209,47 @@ def test_bone_age_model_stats(client):
 
 def test_model_stats_are_admin_only_and_known_models_only(client):
     assert client.get("/admin/api/models/fracture/stats", headers=USER_H).status_code == 403
-    assert client.get("/admin/api/models/fusion/stats", headers=ADMIN_H).status_code == 404
+    assert client.get("/admin/api/models/nope/stats", headers=ADMIN_H).status_code == 404
+
+
+@pytest.fixture
+def fusion_rows():
+    """Three Fusion AI scans added to the shared fake tables for one test, then removed."""
+    added_scans = [
+        {"id": "f1", "user_id": U1, "patient_id": "p1", "status": "completed", "analysis_mode": "fusion", "image_path": "u1/f1.jpg", "created_at": "2026-10-21T10:00:00+00:00"},
+        {"id": "f2", "user_id": U1, "patient_id": "p1", "status": "completed", "analysis_mode": "fusion", "image_path": "u1/f2.jpg", "created_at": "2026-10-20T10:00:00+00:00"},
+        {"id": "f3", "user_id": U1, "patient_id": "p1", "status": "failed", "analysis_mode": "fusion", "image_path": "u1/f3.jpg", "created_at": "2026-10-19T10:00:00+00:00"},
+    ]
+    added_results = [
+        {"scan_id": "f1", "fracture_detected": True, "confidence": 0.8, "bone_age_months": 110.0, "fracture_type": "physeal", "detections": []},
+        {"scan_id": "f2", "fracture_detected": False, "confidence": None, "bone_age_months": 90.0, "fracture_type": None, "detections": []},
+    ]
+    TABLES["scans"].extend(added_scans)
+    TABLES["analysis_results"].extend(added_results)
+    yield
+    for r in added_scans:
+        TABLES["scans"].remove(r)
+    for r in added_results:
+        TABLES["analysis_results"].remove(r)
+
+
+def test_fusion_scans_are_listed_under_fusion_only(client, fusion_rows):
+    ids = [s["id"] for s in client.get("/admin/api/scans?model=fusion", headers=ADMIN_H).json()["scans"]]
+    assert ids == ["f1", "f2", "f3"]
+
+
+def test_fusion_model_stats(client, fusion_rows):
+    s = client.get("/admin/api/models/fusion/stats", headers=ADMIN_H).json()
+    assert s["model"] == "fusion"
+    assert (s["scans"], s["completed"], s["failed"], s["in_progress"]) == (3, 2, 1, 0)
+    assert (s["fracture_suggested"], s["no_fracture"], s["lower_confidence"]) == (1, 1, 0)
+    assert s["mean_confidence"] == 0.8
+    assert s["confidence_bins"][8] == 1
+    assert s["fracture_types"] == {"physeal": 1}
+
+
+def test_fusion_stats_do_not_count_fracture_or_bone_age_scans(client):
+    # The base fixture has no Fusion scans: every number is zero, not a mix of other models.
+    s = client.get("/admin/api/models/fusion/stats", headers=ADMIN_H).json()
+    assert (s["scans"], s["completed"], s["fracture_suggested"], s["fracture_types"]) == (0, 0, 0, {})
+    assert s["mean_confidence"] is None

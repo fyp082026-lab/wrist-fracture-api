@@ -129,7 +129,20 @@ export interface BoneAgeStats extends ModelStatsBase {
   points: { actual_months: number; bone_age_months: number }[];
 }
 
-export type ModelStats = FractureStats | BoneAgeStats;
+/** Fusion AI: the fracture numbers, plus how many suggested fractures of each type. */
+export interface FusionStats extends ModelStatsBase {
+  model: 'fusion';
+  fracture_suggested: number;
+  no_fracture: number;
+  lower_confidence: number;
+  low_confidence_threshold: number;
+  mean_confidence: number | null;
+  confidence_bins: number[];
+  /** Suggested fractures per type ("physeal", "metaphyseal", "shaft", or "not_typed"). */
+  fracture_types: Record<string, number>;
+}
+
+export type ModelStats = FractureStats | BoneAgeStats | FusionStats;
 
 /** A failed server call with its HTTP status. App.tsx reads the status (401/403/503)
  * to decide what to show; pages show the message. */
@@ -164,14 +177,14 @@ async function request<T>(path: string): Promise<T> {
 export const api = {
   me: () => request<{ email: string; role: Role }>('/admin/api/me'),
   users: () => request<{ users: Account[] }>('/admin/api/users'),
-  scans: (params: { status?: string; userId?: string; model?: 'fracture' | 'bone_age'; limit: number; offset: number }) => {
+  scans: (params: { status?: string; userId?: string; model?: 'fracture' | 'bone_age' | 'fusion'; limit: number; offset: number }) => {
     const q = new URLSearchParams({ limit: String(params.limit), offset: String(params.offset) });
     if (params.status) q.set('status', params.status);
     if (params.userId) q.set('user_id', params.userId);
     if (params.model) q.set('model', params.model);
     return request<{ scans: ScanRow[]; total: number }>(`/admin/api/scans?${q}`);
   },
-  modelStats: (model: 'fracture' | 'bone_age') => request<ModelStats>(`/admin/api/models/${model}/stats`),
+  modelStats: (model: 'fracture' | 'bone_age' | 'fusion') => request<ModelStats>(`/admin/api/models/${model}/stats`),
   scan: (id: string) => request<ScanDetail>(`/admin/api/scans/${encodeURIComponent(id)}`),
 };
 

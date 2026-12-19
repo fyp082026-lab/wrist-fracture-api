@@ -18,7 +18,7 @@ export interface ScanFilter {
   userId?: string;
   userLabel?: string;
   /** Only scans that ran this model (a "both" scan counts for both). */
-  model?: 'fracture' | 'bone_age';
+  model?: 'fracture' | 'bone_age' | 'fusion';
 }
 
 export function Scans({
