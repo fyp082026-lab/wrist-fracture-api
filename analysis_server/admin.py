@@ -20,7 +20,11 @@ MAX_ROWS = 5000
 SCAN_STATUSES = ("uploaded", "analyzing", "completed", "failed")
 SIGNED_URL_SECONDS = 600
 # Which analysis modes run each model (a "both" scan counts for both models).
-MODEL_MODES = {"fracture": ["fracture", "both", "fusion"], "bone_age": ["bone_age", "both", "fusion"]}
+MODEL_MODES = {
+    "fracture": ["fracture", "both", "fusion"],
+    "bone_age": ["bone_age", "both", "fusion"],
+    "fusion": ["fusion"],
+}
 # Fracture findings below this are labelled "lower confidence" (same as the apps).
 LOW_CONFIDENCE_THRESHOLD = 0.65
 
@@ -96,7 +100,7 @@ def build_admin_router(supabase, verify_token, get_role):
             return {}
         rows = _rows(
             supabase.table("analysis_results")
-            .select("scan_id, fracture_detected, confidence, bone_age_months")
+            .select("scan_id, fracture_detected, confidence, bone_age_months, fracture_type")
             .in_("scan_id", scan_ids).execute()
         )
         return {r["scan_id"]: r for r in rows}
@@ -196,9 +200,9 @@ def build_admin_router(supabase, verify_token, get_role):
             "failed": counts["failed"],
             "in_progress": counts["uploaded"] + counts["analyzing"],
         }
-        if model == "fracture":
-            # Fracture model: how many findings, their average confidence and a
-            # 10-bar histogram of confidences.
+        if model in ("fracture", "fusion"):
+            # Fracture model (and Fusion AI, which also finds fractures): how many findings,
+            # their average confidence and a 10-bar histogram of confidences.
             done = [r for r in results.values() if r.get("fracture_detected") is not None]
             positive = [r for r in done if r["fracture_detected"]]
             confs = [float(r["confidence"]) for r in positive if r.get("confidence") is not None]
@@ -213,7 +217,15 @@ def build_admin_router(supabase, verify_token, get_role):
                 "mean_confidence": round(sum(confs) / len(confs), 4) if confs else None,
                 "confidence_bins": bins,  # top confidence of each finding, in 10% steps
             })
-        else:
+            if model == "fusion":
+                # Fusion AI: how many suggested fractures of each type. A finding with no
+                # type (the type model did not name one) is counted as "not_typed".
+                types: dict[str, int] = {}
+                for r in positive:
+                    t = r.get("fracture_type") or "not_typed"
+                    types[t] = types.get(t, 0) + 1
+                stats["fracture_types"] = types
+        elif model == "bone_age":
             # Bone age model: estimated age next to the age the user entered, and the gap between them.
             patients = patients_for([r.get("patient_id") for r in rows])
             points = []
