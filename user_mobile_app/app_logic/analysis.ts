@@ -289,10 +289,23 @@ async function waitForServer(
   return null;
 }
 
-/** Client may only mark 'failed' for its own pre-server failures.
- * Called by ensureImageUploaded() when the image cannot be prepared or uploaded. */
+/** Client may only mark 'failed' for scans the server never started.
+ * The guard (status still 'uploaded') means a scan the server has begun ('analyzing')
+ * or finished is never overwritten. Best effort: a failed update must not hide the
+ * error the caller is about to throw, so errors are logged and dropped here.
+ * Called by ensureImageUploaded() when the image cannot be prepared or uploaded, and
+ * by runAnalysisPipeline() when it gives up while the server still shows 'uploaded'. */
 async function markFailedBeforeServer(scanId: string) {
-  await supabase.from('scans').update({ status: 'failed' }).eq('id', scanId).eq('status', 'uploaded');
+  try {
+    const { error } = await supabase
+      .from('scans')
+      .update({ status: 'failed' })
+      .eq('id', scanId)
+      .eq('status', 'uploaded');
+    if (error) devLog({ stage: 'mark-failed', status: 'error', note: error.message });
+  } catch (err) {
+    devLog({ stage: 'mark-failed', status: 'error', note: String((err as Error)?.message ?? err) });
+  }
 }
 
 /** What ensureScanRecord() hands back to runAnalysisPipeline(): where the scan stands and its stored details. */
@@ -659,6 +672,9 @@ export async function runAnalysisPipeline(input: AnalysisInput): Promise<Analyze
 
     // Status is 'uploaded' or 'failed': a retry is allowed, once.
     if (attempt === MAX_ANALYZE_ATTEMPTS) {
+      // Still 'uploaded' after both tries: the server never started this scan, so
+      // record it as failed instead of leaving it looking like work in progress.
+      if (status === 'uploaded') await markFailedBeforeServer(scanId);
       throw outcome === 'timeout'
         ? new AnalysisServiceError('timeout', MESSAGES.timeout)
         : new AnalysisServiceError('server_unreachable', MESSAGES.serverUnreachable);

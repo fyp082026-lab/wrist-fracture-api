@@ -52,6 +52,16 @@ export const FRACTURE_TYPE_LABELS: Record<FractureType, string> = {
 };
 /** `scans.status` values. The server owns `analyzing` and `completed`. */
 export type ScanStatus = 'uploaded' | 'analyzing' | 'completed' | 'failed';
+
+/**
+ * What a scan list shows: the stored status, or 'not_analysed' for an upload that
+ * was never picked up by the server and is older than STALE_UPLOAD_MS. Only the
+ * display changes; the stored status stays 'uploaded'.
+ */
+export type DisplayStatus = ScanStatus | 'not_analysed';
+
+/** An 'uploaded' scan older than this is shown as 'not_analysed' (a dropped upload, not work in progress). */
+export const STALE_UPLOAD_MS = 15 * 60 * 1000;
 /**
  * Which AI models a scan runs: fracture detection (YOLOv8, Module B), bone age
  * (EfficientNet, Module C), or both.

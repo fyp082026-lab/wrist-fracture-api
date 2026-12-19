@@ -22,7 +22,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, FONTS, LAYOUT, RADIUS, SPACING, TABULAR_NUMBERS } from '@/design_theme/theme';
-import { type ScanStatus, deriveFindingStatus } from '@/app_logic/contract';
+import { type DisplayStatus, deriveFindingStatus } from '@/app_logic/contract';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -251,15 +251,16 @@ export function Chip({ label, icon, tone }: { label: string; icon: IconName; ton
   );
 }
 
-const STATUS: Record<ScanStatus, { label: string; icon: IconName; tone: Tone }> = {
+const STATUS: Record<DisplayStatus, { label: string; icon: IconName; tone: Tone }> = {
   completed: { label: 'Completed', icon: 'checkmark-circle', tone: 'intact' },
   analyzing: { label: 'Analyzing', icon: 'sync', tone: 'info' },
   uploaded: { label: 'Uploaded', icon: 'cloud-upload-outline', tone: 'neutral' },
   failed: { label: 'Failed', icon: 'close-circle', tone: 'fracture' },
+  not_analysed: { label: 'Not analysed', icon: 'help-circle-outline', tone: 'neutral' },
 };
 
-/** Chip for a scan's status (uploaded / analyzing / completed / failed). Used by ScanRow and the result screen. */
-export function StatusChip({ status }: { status: ScanStatus }) {
+/** Chip for a scan's status (uploaded / analyzing / completed / failed / not analysed). Used by ScanRow and the result screen. */
+export function StatusChip({ status }: { status: DisplayStatus }) {
   return <Chip {...(STATUS[status] ?? STATUS.uploaded)} />;
 }
 
