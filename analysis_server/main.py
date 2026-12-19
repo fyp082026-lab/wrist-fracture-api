@@ -25,7 +25,7 @@ from supabase import create_client
 
 from analysis_server.supabase_check import SupabaseProbe, is_api_key_error
 from analysis_server.results import MODES, build_result
-from analysis_server.xray_check import xray_warnings
+from analysis_server.xray_check import xray_refusal, xray_warnings
 from analysis_server import fusion
 
 # The web server object. uvicorn (see Dockerfile) serves it; every @app.get /
@@ -73,6 +73,14 @@ class ImageTooSmall(Exception):
             f"This image is only {width} x {height} px, too small for an accurate analysis "
             f"(at least {MIN_SHORT_EDGE_PX} px on the short side is needed). Use the original X-ray."
         )
+
+
+class NotAnXray(Exception):
+    """Raised inside /analyze for an image that is clearly not a wrist X-ray. Caught there and
+    returned as HTTP 415; no model runs and the scan is marked 'failed'."""
+
+    def __init__(self, reason):
+        super().__init__(f"This does not look like a wrist X-ray ({reason}). Use the original X-ray image.")
 
 
 GENDER_MISSING_MESSAGE = (
@@ -246,7 +254,11 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
         w, h = image.size
         if min(w, h) < MIN_SHORT_EDGE_PX:
             raise ImageTooSmall(w, h)
-        # Stage 1: accept the upload, but flag the result if it may not be a wrist X-ray.
+        # Refuse a clear non-X-ray before any model runs (a colour photo, a blank image).
+        refusal = xray_refusal(image)
+        if refusal:
+            raise NotAnXray(refusal)
+        # Otherwise accept the upload, but flag the result if it may not be a wrist X-ray.
         image_warnings = xray_warnings(image)
         if image_warnings:
             logger.warning("scan %s may not be a wrist X-ray: %s", req.scan_id, "; ".join(image_warnings))
@@ -288,6 +300,9 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
         # Same rule as the app (older app versions do not check): a clear 422, not a crash.
         supabase.table("scans").update({"status": "failed"}).eq("id", req.scan_id).execute()
         raise HTTPException(422, str(e))
+    except NotAnXray as e:
+        supabase.table("scans").update({"status": "failed"}).eq("id", req.scan_id).execute()
+        raise HTTPException(415, str(e))
     except Exception as e:
         # Full details go to the server log only; the app gets a fixed message.
         logger.exception("/analyze failed for scan %s after %.1fs", req.scan_id, time.monotonic() - started)

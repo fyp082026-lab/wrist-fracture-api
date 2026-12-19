@@ -118,6 +118,8 @@ const MESSAGES = {
   uploadFailed: 'Could not upload the X-ray. Please check your connection and try again.',
   imageTooSmall:
     'This image is too small for an accurate analysis (at least 512 px on the short side is needed). Use the original X-ray, not a thumbnail or screenshot.',
+  notXray:
+    'This does not look like a wrist X-ray (it may be a photo, a screenshot or a blank image). Please choose the original X-ray and try again.',
 } as const;
 
 /** A fresh unique scan id. Created by the scan form once per scan and passed to runAnalysisPipeline(). */
@@ -509,6 +511,10 @@ async function interpretResponse(response: Response, scanId: string): Promise<An
   }
   if (response.status === 503) {
     throw new AnalysisServiceError('server_unreachable', MESSAGES.serverMisconfigured);
+  }
+  if (response.status === 415) {
+    // The server refused the image: clearly not a wrist X-ray (colour photo, blank image).
+    throw new AnalysisServiceError('invalid_image', MESSAGES.notXray);
   }
   if (response.status === 422) {
     // The only 422 the server sends for a valid request: the image is too small.

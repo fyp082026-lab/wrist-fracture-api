@@ -156,4 +156,21 @@ describe('runAnalysisPipeline when the server is never reached', () => {
     expect(state.updates).toHaveLength(0);
     expect(state.scanStatus).toBe('uploaded');
   });
+
+  it('shows the not-an-X-ray message for a 415 and does not retry or mark the scan failed', async () => {
+    (globalThis as any).fetch = jest.fn(async () => ({
+      status: 415,
+      ok: false,
+      json: async () => ({ detail: 'internal' }),
+    }));
+
+    const err = await runAnalysisPipeline(input()).catch((e) => e);
+
+    expect(err).toBeInstanceOf(AnalysisServiceError);
+    expect(err.type).toBe('invalid_image');
+    expect(err.friendlyMessage).toMatch(/does not look like a wrist X-ray/);
+    expect((globalThis as any).fetch).toHaveBeenCalledTimes(1);
+    // The server marks the scan failed itself when it refuses the image.
+    expect(state.updates).toHaveLength(0);
+  });
 });

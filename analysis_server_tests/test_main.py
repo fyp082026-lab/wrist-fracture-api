@@ -101,7 +101,7 @@ class Table(Q):
 
 
 def fake_analysis_app(monkeypatch, reject_status=(), size=(600, 800), scan_status="uploaded",
-                      patient=None, bone_loaded=True, yolo_error=None, fusion_loaded=False):
+                      patient=None, bone_loaded=True, yolo_error=None, fusion_loaded=False, image=None):
     """App with a fake database, storage and models; returns (client, db, calls).
     db["downloads"] lists the storage paths that were downloaded."""
     import io
@@ -115,7 +115,7 @@ def fake_analysis_app(monkeypatch, reject_status=(), size=(600, 800), scan_statu
           "writes": [], "downloads": [], "genders": [], "reject_status": set(reject_status)}
     calls = []
     png = io.BytesIO()
-    Image.new("RGB", size).save(png, "PNG")
+    (image or _textured(size)).save(png, "PNG")
 
     def download(path):
         db["downloads"].append(path)
@@ -282,16 +282,45 @@ def test_internal_errors_return_a_fixed_message_and_mark_failed(monkeypatch):
     assert ("scans", {"status": "failed"}) in db["writes"]
 
 
+def _textured(size):
+    """A greyscale image with contrast (passes the blank check), of the given size."""
+    from PIL import Image
+    img = Image.new("L", size)
+    img.putdata([(x * 7 + y * 3) % 256 for y in range(size[1]) for x in range(size[0])])
+    return img.convert("RGB")
+
+
 def test_analysis_flags_an_image_that_may_not_be_an_xray(monkeypatch):
-    """End to end: the stage 1 warning reaches the response and the stored disclaimer.
-    The fake image is flat (all black), so the flat-image rule fires."""
-    c, db, _ = fake_analysis_app(monkeypatch)
+    """A milder doubt (very tall image) is accepted, analysed and flagged, not refused."""
+    c, db, calls = fake_analysis_app(monkeypatch, size=(600, 3600), image=_textured((600, 3600)))
     r = analyze(c)
     assert r.status_code == 200, r.text
     assert r.json()["possibly_not_xray"] is True
-    assert any("may not be a wrist X-ray" in t for t in [r.json()["clinical_disclaimer"]])
+    assert calls  # the models ran
     row = [w for w in db["writes"] if w[0] == "analysis_results"][0][1]
     assert "may not be a wrist X-ray" in row["clinical_disclaimer"]
+
+
+def test_colour_photo_is_refused_before_any_model_runs(monkeypatch):
+    from PIL import Image
+    photo = Image.new("RGB", (600, 800), (200, 40, 40))  # a red picture, not an X-ray
+    c, db, calls = fake_analysis_app(monkeypatch, image=photo)
+    r = analyze(c)
+    assert r.status_code == 415, r.text
+    assert "does not look like a wrist X-ray" in r.json()["detail"]
+    assert calls == []
+    assert ("scans", {"status": "failed"}) in db["writes"]
+    assert not any(t == "analysis_results" for t, _ in db["writes"])
+
+
+def test_blank_image_is_refused_before_any_model_runs(monkeypatch):
+    from PIL import Image
+    c, db, calls = fake_analysis_app(monkeypatch, image=Image.new("RGB", (600, 800)))  # solid black
+    r = analyze(c)
+    assert r.status_code == 415, r.text
+    assert "blank or almost flat" in r.json()["detail"]
+    assert calls == []
+    assert not any(t == "analysis_results" for t, _ in db["writes"])
 
 
 def analyze_mode(c, mode):
