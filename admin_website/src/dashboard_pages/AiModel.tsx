@@ -61,10 +61,17 @@ export function AiModel({ id, tick }: { id: ModelId; tick: number }) {
           Every scan that ran this model, including scans that ran both models. These are not accuracy figures:
           the app does not know the true answer for real patients.
         </p>
-        {error && <div className="banner banner-error">{error}</div>}
-        {!stats && !error && <div className="center" style={{ minHeight: 120 }}><div className="spinner" /></div>}
-        {stats?.model === 'fracture' && <FractureLive s={stats} />}
-        {stats?.model === 'bone_age' && <BoneAgeLive s={stats} />}
+        {id === 'fusion' ? (
+          // The server has no live numbers for Fusion AI yet, so nothing is loaded and nothing is waited for.
+          <p className="muted">Live numbers for Fusion AI are not available yet.</p>
+        ) : (
+          <>
+            {error && <div className="banner banner-error">{error}</div>}
+            {!stats && !error && <div className="center" style={{ minHeight: 120 }}><div className="spinner" /></div>}
+            {stats?.model === 'fracture' && <FractureLive s={stats} />}
+            {stats?.model === 'bone_age' && <BoneAgeLive s={stats} />}
+          </>
+        )}
       </section>
 
       <div className="two-col model-notes">
