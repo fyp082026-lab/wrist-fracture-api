@@ -14,6 +14,7 @@ import { Users } from './dashboard_pages/Users';
 import { Scans, type ScanFilter } from './dashboard_pages/Scans';
 import { AiModel } from './dashboard_pages/AiModel';
 import { MODELS, MODEL_ORDER, type ModelId } from './models';
+import { useScanChanges } from './liveUpdates';
 
 /** Root component, mounted by main.tsx. Holds the session and the admin-check state
  * and passes them down to the screen it chooses. */
@@ -335,6 +336,8 @@ function Dashboard({ email, onIdle }: { email: string; onIdle: () => void }) {
   const [tick, setTick] = useState(0);
   const [scanFilter, setScanFilter] = useState<ScanFilter>({});
   const { secondsLeft, stay } = useIdleSignOut(onIdle);
+  // A new or changed scan reloads the open Scans / AI model page, same as the Refresh button.
+  const live = useScanChanges(() => setTick((t) => t + 1));
 
   // Keep the URL hash in step with the page, so a reload opens the same page.
   useEffect(() => {
@@ -374,6 +377,9 @@ function Dashboard({ email, onIdle }: { email: string; onIdle: () => void }) {
           </div>
           {(page === 'scans' || modelOf(page)) && (
             <div className="toolbar">
+              <span className={live ? 'pill pill-good' : 'pill pill-neutral'} role="status" aria-live="polite">
+                {live ? 'Live' : 'Reconnecting…'}
+              </span>
               <button className="btn" onClick={() => setTick((t) => t + 1)}>Refresh</button>
             </div>
           )}
