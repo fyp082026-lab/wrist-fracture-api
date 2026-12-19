@@ -14,7 +14,9 @@ import {
   type AnalysisMode,
   type AnalysisResultRow,
   type PatientGender,
+  type DisplayStatus,
   type ScanStatus,
+  STALE_UPLOAD_MS,
   STORAGE_BUCKET,
   parseAnalysisResultRow,
   toAnalysisMode,
@@ -34,9 +36,10 @@ export interface PatientSummary {
 /** One scan as shown in a list (Home, History). Returned by listScans(). */
 export interface ScanListItem {
   id: string;
-  status: ScanStatus;
   /** Which models the scan ran: fracture detection, bone age, or both. */
   mode: AnalysisMode;
+  /** Shown to the user. 'not_analysed' is an old 'uploaded' scan (see effectiveStatus). */
+  status: DisplayStatus;
   created_at: string;
   image_path: string;
   patient: PatientSummary | null;
@@ -76,9 +79,22 @@ async function patientsById(ids: (string | null)[]): Promise<Map<string, Patient
 
 // A saved result means the analysis finished, whatever the status column says
 // (a failed status update must never hide a result that is already stored).
+// An 'uploaded' scan older than STALE_UPLOAD_MS was never picked up by the server
+// (the upload or the request was dropped), so it is shown as 'not_analysed'
+// instead of looking like work in progress. Only the display changes.
 // Result goes to: listScans() and getScanRecord(), as the status the screens display.
-export function effectiveStatus(status: string, hasResult: boolean): ScanStatus {
-  return hasResult ? 'completed' : (status as ScanStatus);
+export function effectiveStatus(
+  status: string,
+  hasResult: boolean,
+  createdAt?: string | null,
+  now: number = Date.now()
+): DisplayStatus {
+  if (hasResult) return 'completed';
+  if (status === 'uploaded' && createdAt) {
+    const created = Date.parse(createdAt);
+    if (!Number.isNaN(created) && now - created > STALE_UPLOAD_MS) return 'not_analysed';
+  }
+  return status as ScanStatus;
 }
 
 /** The user's scans, newest first, each joined with its patient and short result.
@@ -105,7 +121,7 @@ export async function listScans(limit = 100): Promise<ScanListItem[]> {
 
   return rows.map((r) => ({
     id: r.id,
-    status: effectiveStatus(r.status, resultMap.has(r.id)),
+    status: effectiveStatus(r.status, resultMap.has(r.id), r.created_at),
     mode: toAnalysisMode(r.analysis_mode),
     created_at: r.created_at,
     image_path: r.image_path,
@@ -151,7 +167,7 @@ export async function getScanRecord(scanId: string): Promise<ScanRecord> {
 
   return {
     id: scan.id,
-    status: effectiveStatus(scan.status, Boolean(row)),
+    status: effectiveStatus(scan.status, Boolean(row), scan.created_at),
     mode: toAnalysisMode(scan.analysis_mode),
     created_at: scan.created_at,
     image_path: scan.image_path,

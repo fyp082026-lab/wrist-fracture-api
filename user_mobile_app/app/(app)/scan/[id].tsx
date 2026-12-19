@@ -155,6 +155,13 @@ export default function ScanResult() {
               <StatusChip status="failed" />
               <Text style={ui.body}>The analysis did not complete. Start a new scan with this X-ray to try again.</Text>
             </>
+          ) : record.status === 'not_analysed' ? (
+            <>
+              <StatusChip status="not_analysed" />
+              <Text style={ui.body}>
+                This scan was never picked up by the analysis server (the upload or the request was dropped). Start a new scan with this X-ray to try again.
+              </Text>
+            </>
           ) : (
             <>
               <StatusChip status={record.status} />

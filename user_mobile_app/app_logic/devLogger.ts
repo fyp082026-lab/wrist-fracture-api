@@ -19,7 +19,8 @@ type Stage =
   | 'poll'
   | 'status-check'
   | 'skip-upload'
-  | 'recover';
+  | 'recover'
+  | 'mark-failed';
 
 interface LogEntry {
   stage: Stage;

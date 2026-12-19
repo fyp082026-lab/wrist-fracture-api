@@ -55,3 +55,29 @@ describe('effectiveStatus', () => {
     expect(effectiveStatus('uploaded', false)).toBe('uploaded');
   });
 });
+
+describe('effectiveStatus for old uploads', () => {
+  const now = Date.parse('2026-12-19T07:00:00Z');
+  const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+
+  it('shows an upload older than 15 minutes as not analysed', () => {
+    expect(effectiveStatus('uploaded', false, ago(16), now)).toBe('not_analysed');
+    expect(effectiveStatus('uploaded', false, ago(60 * 24), now)).toBe('not_analysed');
+  });
+
+  it('keeps a recent upload as uploaded', () => {
+    expect(effectiveStatus('uploaded', false, ago(14), now)).toBe('uploaded');
+    expect(effectiveStatus('uploaded', false, ago(0), now)).toBe('uploaded');
+  });
+
+  it('never changes an analysing, failed or completed scan', () => {
+    expect(effectiveStatus('analyzing', false, ago(120), now)).toBe('analyzing');
+    expect(effectiveStatus('failed', false, ago(120), now)).toBe('failed');
+    expect(effectiveStatus('uploaded', true, ago(120), now)).toBe('completed');
+  });
+
+  it('keeps the stored status when the creation time is unknown', () => {
+    expect(effectiveStatus('uploaded', false, null, now)).toBe('uploaded');
+    expect(effectiveStatus('uploaded', false, 'not a date', now)).toBe('uploaded');
+  });
+});
