@@ -89,3 +89,21 @@ describe('authErrors validation & mapping', () => {
     });
   });
 });
+
+// Test report item 3: the strength rule shown on sign-up is enforced before Supabase is called.
+import { passwordProblem } from '@/app_logic/authErrors';
+describe('passwordProblem', () => {
+  it('refuses the weak example from the test report', () => {
+    expect(passwordProblem('abcdefgh')).toMatch(/uppercase/);
+  });
+  it('refuses short, no-number and no-case passwords', () => {
+    expect(passwordProblem('Ab1')).toMatch(/8 characters/);
+    expect(passwordProblem('Abcdefgh')).not.toBeNull();
+    expect(passwordProblem('ABCDEFG1')).not.toBeNull();
+    expect(passwordProblem('abcdefg1')).not.toBeNull();
+  });
+  it('accepts a password that meets the rule', () => {
+    expect(passwordProblem('Abcdefg1')).toBeNull();
+    expect(passwordProblem('Wrist-Scan-2026')).toBeNull();
+  });
+});

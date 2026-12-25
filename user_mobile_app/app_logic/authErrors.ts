@@ -176,6 +176,21 @@ export function evaluatePasswordStrength(password: string): PasswordStrength {
   };
 }
 
+/** The rule shown under the password field on sign-up. */
+export const PASSWORD_RULE_TEXT = 'Use 8+ characters with upper and lower case and a number.';
+
+/** Why a new password is not accepted, or null when it meets the rule (8+ characters, upper and
+ * lower case, a number). Result goes to: AuthContext signUp() and updatePassword(), which refuse
+ * the password before contacting Supabase (test report item 3). */
+export function passwordProblem(password: string): string | null {
+  const s = evaluatePasswordStrength(password);
+  if (!s.hasMinLength) return 'Password must be at least 8 characters.';
+  if (!s.hasUpper || !s.hasLower || !s.hasNumber) {
+    return 'Password must include an uppercase letter, a lowercase letter and a number.';
+  }
+  return null;
+}
+
 /** Quick shape check of an email address. Result goes to: AuthContext, before it contacts Supabase. */
 export function isValidEmail(email: string): boolean {
   const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

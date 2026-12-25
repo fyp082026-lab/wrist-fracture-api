@@ -12,7 +12,7 @@ import { AuthShell } from '@/ui_components/AuthShell';
 import { Banner, Button, TextField, styles as ui } from '@/ui_components/ui';
 import { COLORS } from '@/design_theme/theme';
 import { useAuth } from '@/auth_session/AuthContext';
-import { evaluatePasswordStrength } from '@/app_logic/authErrors';
+import { PASSWORD_RULE_TEXT, evaluatePasswordStrength, passwordProblem } from '@/app_logic/authErrors';
 
 export default function SignUp() {
   const router = useRouter();
@@ -64,13 +64,13 @@ export default function SignUp() {
       <TextField
         label="Password"
         icon="lock-closed-outline"
-        placeholder="At least 8 characters"
+        placeholder="8+ characters, Aa and 1"
         password
         autoComplete="new-password"
         textContentType="newPassword"
         value={password}
         onChangeText={setPassword}
-        hint={password ? `Strength: ${strength.label}` : 'Use 8+ characters with upper and lower case and a number.'}
+        hint={password ? (passwordProblem(password) ? `Strength: ${strength.label}. ${PASSWORD_RULE_TEXT}` : `Strength: ${strength.label}`) : PASSWORD_RULE_TEXT}
       />
       {password ? (
         <View style={{ height: 4, borderRadius: 2, backgroundColor: COLORS.surfaceHigh, marginTop: -8, marginBottom: 16, overflow: 'hidden' }}>

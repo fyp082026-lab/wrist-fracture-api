@@ -21,7 +21,7 @@ import * as Linking from 'expo-linking';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/app_logic/supabase';
-import { isValidEmail, mapAuthError } from '@/app_logic/authErrors';
+import { isValidEmail, mapAuthError, passwordProblem } from '@/app_logic/authErrors';
 import { parseAuthUrl } from '@/app_logic/authLinks';
 import {
   ADMIN_IN_APP_MESSAGE,
@@ -220,7 +220,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const clean = email.trim().toLowerCase();
     if (!fullName.trim()) return { ok: false, error: 'Please enter your full name.' };
     if (!isValidEmail(clean)) return { ok: false, error: 'Please enter a valid email address.' };
-    if (password.length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
+    const weak = passwordProblem(password);
+    if (weak) return { ok: false, error: weak };
     try {
       const { data, error } = await supabase.auth.signUp({
         email: clean,
@@ -271,7 +272,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Called by the reset-password screen: saves the new password and ends recovery mode.
   const updatePassword = useCallback(async (password: string): Promise<Result> => {
-    if (password.length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
+    const weak = passwordProblem(password);
+    if (weak) return { ok: false, error: weak };
     try {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) return { ok: false, error: mapAuthError(error) };
