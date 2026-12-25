@@ -360,3 +360,59 @@ def test_both_mode_does_not_run_fusion(monkeypatch):
     r = analyze_mode(c, "both")
     assert r.status_code == 200 and seen == []
     assert r.json()["fracture_type"] is None
+
+
+# Test report item 6: users can delete their own account from the app (DELETE /me).
+def delete_app(monkeypatch, scans, listed, fail_remove=False):
+    main = load_app(monkeypatch, tokens)
+    calls = {"removed": None, "deleted_user": None}
+
+    def remove(paths):
+        if fail_remove:
+            raise RuntimeError("storage down")
+        calls["removed"] = paths
+
+    def delete_user(uid):
+        calls["deleted_user"] = uid
+
+    def table(name):
+        if name == "profiles":
+            return Q([{"id": k, "role": v} for k, v in PROFILES.items()])
+        return Q(scans if name == "scans" else [])
+
+    monkeypatch.setattr(main, "supabase", SimpleNamespace(
+        auth=SimpleNamespace(get_user=tokens, admin=SimpleNamespace(delete_user=delete_user)),
+        table=table,
+        storage=SimpleNamespace(from_=lambda _b: SimpleNamespace(remove=remove, list=lambda *_a, **_k: listed)),
+    ))
+    return TestClient(main.app), calls
+
+
+def test_delete_me_removes_images_then_the_account(monkeypatch):
+    scans = [{"user_id": "u1", "image_path": "u1/a.jpg"}, {"user_id": "u1", "image_path": "u1/b.jpg"},
+             {"user_id": "other", "image_path": "other/c.jpg"}]
+    c, calls = delete_app(monkeypatch, scans, listed=[{"name": "b.jpg"}, {"name": "orphan.jpg"}])
+    r = c.delete("/me", headers={"Authorization": "Bearer user-token"})
+    assert r.status_code == 200
+    assert calls["removed"] == ["u1/a.jpg", "u1/b.jpg", "u1/orphan.jpg"]
+    assert calls["deleted_user"] == "u1"
+
+
+def test_delete_me_refuses_admins(monkeypatch):
+    c, calls = delete_app(monkeypatch, [], listed=[])
+    r = c.delete("/me", headers={"Authorization": "Bearer admin-token"})
+    assert r.status_code == 403
+    assert calls["deleted_user"] is None
+
+
+def test_delete_me_keeps_the_account_when_images_cannot_be_removed(monkeypatch):
+    c, calls = delete_app(monkeypatch, [{"user_id": "u1", "image_path": "u1/a.jpg"}], listed=[], fail_remove=True)
+    r = c.delete("/me", headers={"Authorization": "Bearer user-token"})
+    assert r.status_code == 502
+    assert calls["deleted_user"] is None
+
+
+def test_delete_me_needs_a_valid_token(monkeypatch):
+    c, calls = delete_app(monkeypatch, [], listed=[])
+    assert c.delete("/me", headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert calls["deleted_user"] is None

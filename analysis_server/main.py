@@ -187,6 +187,39 @@ def me(user=Depends(verify_token)):
     return {"id": user.id, "email": user.email, "role": get_role(user.id)}
 
 
+@app.delete("/me")
+def delete_me(user=Depends(verify_token)):
+    """Deletes the signed-in user's account and everything it holds (test report item 6).
+
+    Order: the X-ray files in storage first (the database does not remove them), then the auth
+    user, whose deletion cascades to profiles, patients, scans, analysis_results and detections.
+    Admin accounts are refused here so the dashboard cannot lose its only admin by mistake.
+    Result goes to: the mobile app's Profile screen ("Delete account"), which then signs out.
+    """
+    if get_role(user.id) == "admin":
+        raise HTTPException(403, "Administrator accounts cannot be deleted from the app.")
+    prefix = f"{user.id}/"
+    rows = supabase.table("scans").select("image_path").eq("user_id", user.id).execute().data or []
+    paths = {r["image_path"] for r in rows if r.get("image_path", "").startswith(prefix)}
+    try:
+        listed = supabase.storage.from_("wrist-xrays").list(user.id, {"limit": 1000}) or []
+        paths |= {prefix + o["name"] for o in listed if o.get("name")}
+    except Exception:
+        logger.warning("Could not list stored X-rays for %s; removing the ones the scans name", user.id)
+    if paths:
+        try:
+            supabase.storage.from_("wrist-xrays").remove(sorted(paths))
+        except Exception:
+            logger.exception("Could not remove stored X-rays for %s", user.id)
+            raise HTTPException(502, "Could not delete your X-ray images. Nothing was deleted; please try again.")
+    try:
+        supabase.auth.admin.delete_user(user.id)
+    except Exception:
+        logger.exception("Could not delete auth user %s", user.id)
+        raise HTTPException(502, "Your images were deleted, but the account could not be. Please try again.")
+    return {"deleted": True, "images_removed": len(paths)}
+
+
 @app.post("/analyze")
 def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
     """Runs the chosen AI model(s) on one uploaded X-ray.

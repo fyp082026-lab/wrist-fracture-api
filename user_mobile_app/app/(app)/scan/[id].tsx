@@ -8,7 +8,7 @@
  * While the server is still working, it re-reads the record every 5 seconds.
  */
 import { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SPACING } from '@/design_theme/theme';
 import { Banner, Button, Card, Chip, FindingChip, Header, Loading, Row, Screen, StatusChip, styles as ui } from '@/ui_components/ui';
@@ -27,6 +27,7 @@ import {
 } from '@/app_logic/contract';
 import { formatFullScanDate } from '@/app_logic/format';
 import { getScanRecord, type ScanRecord } from '@/app_logic/records';
+import { deleteScan } from '@/app_logic/deletion';
 
 const POLL_MS = 5000;
 
@@ -60,6 +61,31 @@ export default function ScanResult() {
       return () => clearInterval(t);
     }, [pending, load])
   );
+
+  const [deleting, setDeleting] = useState(false);
+
+  // Deletes this scan (image, result and record) after asking, then goes to History.
+  const doDelete = async () => {
+    setDeleting(true);
+    try {
+      await deleteScan(String(id));
+      router.replace('/history');
+    } catch (e) {
+      setDeleting(false);
+      setError((e as Error).message);
+    }
+  };
+  const confirmDelete = () => {
+    const text = 'The X-ray, its AI result and the scan record will be removed. This cannot be undone.';
+    if (Platform.OS === 'web') {
+      if (globalThis.confirm?.(`Delete this scan? ${text}`)) doDelete();
+      return;
+    }
+    Alert.alert('Delete this scan?', text, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: doDelete },
+    ]);
+  };
 
   // Back goes to the previous screen, or Home when this screen was opened directly.
   const back = () => (router.canGoBack() ? router.back() : router.replace('/home'));
@@ -184,6 +210,7 @@ export default function ScanResult() {
       <View style={{ gap: SPACING.sm }}>
         <Button title="New scan" icon="add-circle-outline" onPress={() => router.replace('/scan/new')} />
         <Button title="Back to home" variant="secondary" onPress={() => router.replace('/home')} />
+        {pending ? null : <Button title="Delete scan" variant="danger" icon="trash-outline" onPress={confirmDelete} loading={deleting} />}
       </View>
       <Text style={[ui.disclaimer, { marginTop: SPACING.lg }]}>{r?.clinical_disclaimer || DEFAULT_CLINICAL_DISCLAIMER}</Text>
     </Screen>
