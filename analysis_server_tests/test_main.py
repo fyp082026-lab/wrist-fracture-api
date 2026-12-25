@@ -71,7 +71,7 @@ def test_analyze_is_for_users_only(monkeypatch):
     assert c.post("/analyze", json=body, headers={"Authorization": "Bearer admin-token"}).status_code == 403
     # A user passes the role check; without the models the server answers 503, not a crash.
     assert c.post("/analyze", json=body, headers={"Authorization": "Bearer user-token"}).status_code == 503
-    assert c.post("/analyze", json=body).status_code == 422
+    assert c.post("/analyze", json=body).status_code == 401
 
 
 def test_rejected_server_key_is_503_not_401(monkeypatch):
@@ -416,3 +416,30 @@ def test_delete_me_needs_a_valid_token(monkeypatch):
     c, calls = delete_app(monkeypatch, [], listed=[])
     assert c.delete("/me", headers={"Authorization": "Bearer nope"}).status_code == 401
     assert calls["deleted_user"] is None
+
+
+# Test report items 14, 16 and 17.
+def test_api_docs_are_off_by_default(monkeypatch):
+    monkeypatch.delenv("ENABLE_API_DOCS", raising=False)
+    c = TestClient(load_app(monkeypatch, tokens).app)
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert c.get(path).status_code == 404
+
+
+def test_api_docs_can_be_turned_on_for_local_work(monkeypatch):
+    monkeypatch.setenv("ENABLE_API_DOCS", "1")
+    c = TestClient(load_app(monkeypatch, tokens).app)
+    assert c.get("/openapi.json").status_code == 200
+
+
+def test_missing_token_is_401_not_422(monkeypatch):
+    c = TestClient(load_app(monkeypatch, tokens).app)
+    assert c.get("/me").status_code == 401
+    assert c.post("/analyze", json={"scan_id": "s", "image_path": "u1/s.jpg", "patient_gender": "M"}).status_code == 401
+    assert c.get("/admin/api/users").status_code == 401
+
+
+def test_patient_age_months_has_no_default(monkeypatch):
+    main = load_app(monkeypatch, tokens)
+    req = main.AnalyzeRequest(scan_id="s", image_path="u1/s.jpg", patient_gender="M")
+    assert req.patient_age_months is None

@@ -86,7 +86,10 @@ class FakeSupabase:
 TOKENS = {"admin-token": user(ADMIN, "boss@x.org"), "user-token": user(U1, "one@x.org")}
 
 
-def verify_token(authorization: str = Header(...)):
+def verify_token(authorization: str | None = Header(None)):
+    # Same contract as main.verify_token: no header is 401, not 422.
+    if not authorization:
+        raise HTTPException(401, "Sign-in required")
     u = TOKENS.get(authorization.removeprefix("Bearer "))
     if not u:
         raise HTTPException(401, "Invalid or expired token")
@@ -111,7 +114,7 @@ USER_H = {"Authorization": "Bearer user-token"}
 
 
 def test_missing_and_bad_tokens_are_rejected(client):
-    assert client.get("/admin/api/me").status_code == 422
+    assert client.get("/admin/api/me").status_code == 401
     assert client.get("/admin/api/me", headers={"Authorization": "Bearer nope"}).status_code == 401
 
 

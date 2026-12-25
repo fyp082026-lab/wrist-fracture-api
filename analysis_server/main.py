@@ -32,7 +32,15 @@ from analysis_server import fusion
 # @app.post below adds one URL to it.
 logger = logging.getLogger("analysis_server")
 
-app = FastAPI(title="PediaFracture API")
+# The interactive API pages (/docs, /redoc, /openapi.json) listed every route, admin ones included,
+# to anyone (test report item 14). They are off unless ENABLE_API_DOCS=1, e.g. for local work.
+_api_docs = os.environ.get("ENABLE_API_DOCS") == "1"
+app = FastAPI(
+    title="PediaFracture API",
+    docs_url="/docs" if _api_docs else None,
+    redoc_url="/redoc" if _api_docs else None,
+    openapi_url="/openapi.json" if _api_docs else None,
+)
 
 # Supabase client with the service-role key (full database access, bypasses RLS).
 # Used by every function below and passed on to the admin router at the bottom.
@@ -98,8 +106,9 @@ class AnalyzeRequest(BaseModel):
 
     scan_id: str
     image_path: str
-    # Age comes from the patient row; the value sent here is read but not used.
-    patient_age_months: int = 84
+    # Age always comes from the patient row. Older app builds still send this, so it is accepted,
+    # but it has no default and is never used (test report item 17).
+    patient_age_months: Optional[int] = None
     # The gender, "M" or "F". Current app builds send patient_gender; builds from before
     # the rename send the same value as patient_sex. Either name is accepted. A request
     # with neither is refused, and it must agree with the patient row.
@@ -124,13 +133,16 @@ class AnalyzeRequest(BaseModel):
         return self.patient_gender or self.patient_sex
 
 
-def verify_token(authorization: str = Header(...)):
+def verify_token(authorization: Optional[str] = Header(None)):
     """Returns the Supabase user for a valid `Authorization: Bearer <token>`.
 
     Input: the sign-in token sent by the mobile app or the admin website.
     Result goes to: /me, /analyze and every /admin/api route (as `user`), which
     then pass user.id to get_role(). An invalid token stops the request with 401.
     """
+    # A missing header is a missing sign-in: 401, not FastAPI's 422 (test report item 16).
+    if not authorization:
+        raise HTTPException(401, "Sign-in required")
     if not authorization.startswith("Bearer "):
         raise HTTPException(401, "Invalid auth header")
     try:
