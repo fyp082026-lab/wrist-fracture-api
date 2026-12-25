@@ -241,8 +241,8 @@ export default function NewScan() {
               <Image source={{ uri: imageUri }} style={styles.preview} contentFit="contain" accessibilityLabel="Selected X-ray" />
             </View>
             <View style={styles.pickRow}>
-              <Button title="Retake" variant="secondary" icon="camera-outline" onPress={() => pick('camera')} style={{ flex: 1, paddingHorizontal: SPACING.md }} />
-              <Button title="Choose other" variant="secondary" icon="image-outline" onPress={() => pick('library')} style={{ flex: 1, paddingHorizontal: SPACING.md }} />
+              <Button title="Retake" variant="secondary" icon="camera-outline" onPress={() => pick('camera')} style={{ flex: 1, paddingHorizontal: SPACING.sm }} />
+              <Button title="Choose other" variant="secondary" icon="image-outline" onPress={() => pick('library')} style={{ flex: 1, paddingHorizontal: SPACING.sm }} />
             </View>
           </View>
         ) : (

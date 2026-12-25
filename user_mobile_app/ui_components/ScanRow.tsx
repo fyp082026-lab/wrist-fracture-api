@@ -24,7 +24,7 @@ export function ScanRow({ item }: { item: ScanListItem }) {
       accessibilityRole="button"
       accessibilityLabel={`Scan ${p?.patient_code ?? ''} from ${formatFullScanDate(at)}`}>
       <View style={styles.thumb}>
-        <MaterialCommunityIcons name="bone" size={26} color="#EDE9E6" />
+        <MaterialCommunityIcons name="bone" size={24} color="#EDE9E6" />
       </View>
       <View style={styles.text}>
         <Text style={styles.title} numberOfLines={1}>{p?.patient_code || 'Patient'}</Text>
@@ -49,20 +49,20 @@ export function ScanRow({ item }: { item: ScanListItem }) {
           <StatusChip status={item.status} />
         )}
       </View>
-      <Ionicons name="chevron-forward" size={18} color={COLORS.textPrimary} />
+      <Ionicons name="chevron-forward" size={16} color={COLORS.textPrimary} />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   row: {
-    flexDirection: 'row', alignItems: 'center', gap: SPACING.md, padding: SPACING.md,
+    flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: SPACING.md, paddingHorizontal: 10,
     backgroundColor: COLORS.surfaceLow, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.surfaceBorder, marginBottom: SPACING.md,
   },
-  thumb: { width: 56, height: 56, borderRadius: RADIUS.lg, backgroundColor: COLORS.surfaceSolid, alignItems: 'center', justifyContent: 'center' },
+  thumb: { width: 52, height: 52, borderRadius: RADIUS.lg, backgroundColor: COLORS.surfaceSolid, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 3 },
-  title: { fontFamily: FONTS.bold, fontSize: 16, color: COLORS.textPrimary },
-  date: { fontFamily: FONTS.regular, fontSize: 13, color: COLORS.textSecondary },
+  title: { fontFamily: FONTS.bold, fontSize: 15, color: COLORS.textPrimary },
+  date: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textSecondary },
   meta: { fontFamily: FONTS.regular, fontSize: 11, color: COLORS.textMuted },
   pill: { maxWidth: '46%', alignItems: 'flex-end' },
 });
