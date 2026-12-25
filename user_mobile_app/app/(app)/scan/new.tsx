@@ -153,7 +153,14 @@ export default function NewScan() {
     }
     const problem = validatePatient(ageMonths, gender);
     if (problem) {
-      setError(ageMonths < 1 || ageMonths > MAX_PATIENT_AGE_MONTHS ? 'Enter the patient age (up to 20 years).' : 'Select the patient gender.');
+      // A zero age and a too-high age get their own messages (test report item 12).
+      setError(
+        ageMonths < 1
+          ? 'Enter the patient age: at least 1 month.'
+          : ageMonths > MAX_PATIENT_AGE_MONTHS
+            ? 'The patient age must be 20 years or less.'
+            : 'Select the patient gender.'
+      );
       return;
     }
     setError(null);
