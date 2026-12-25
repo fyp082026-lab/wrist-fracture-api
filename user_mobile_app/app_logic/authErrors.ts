@@ -191,6 +191,15 @@ export function passwordProblem(password: string): string | null {
   return null;
 }
 
+/** Why a full name is not accepted, or null. Used on sign-up and when saving the Profile, so an
+ * account can never end up with an empty or one-letter name (test report item 9). */
+export function fullNameProblem(name: string | null | undefined): string | null {
+  const clean = (name ?? '').trim();
+  if (!clean) return 'Please enter your full name.';
+  if (clean.length < 2) return 'Please enter your full name, not just an initial.';
+  return null;
+}
+
 /** Quick shape check of an email address. Result goes to: AuthContext, before it contacts Supabase. */
 export function isValidEmail(email: string): boolean {
   const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

@@ -107,3 +107,18 @@ describe('passwordProblem', () => {
     expect(passwordProblem('Wrist-Scan-2026')).toBeNull();
   });
 });
+
+// Test report item 9 (and the one-letter name on sign-up): a full name is required.
+import { fullNameProblem } from '@/app_logic/authErrors';
+describe('fullNameProblem', () => {
+  it('refuses empty, blank and one-letter names', () => {
+    expect(fullNameProblem('')).not.toBeNull();
+    expect(fullNameProblem('   ')).not.toBeNull();
+    expect(fullNameProblem(null)).not.toBeNull();
+    expect(fullNameProblem('A')).toMatch(/initial/);
+  });
+  it('accepts a real name', () => {
+    expect(fullNameProblem('Amaan')).toBeNull();
+    expect(fullNameProblem('  Jane Smith ')).toBeNull();
+  });
+});
