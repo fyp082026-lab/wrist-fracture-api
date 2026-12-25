@@ -132,3 +132,15 @@ describe('mapAuthError fallbacks', () => {
     expect(mapAuthError({ message: 'pq: something internal' })).toBe('Something went wrong. Please try again.');
   });
 });
+
+describe('mapAuthError for Supabase password and sign-up settings', () => {
+  it("maps Supabase's character-class password rule", () => {
+    expect(mapAuthError({ message: 'Password should contain at least one character of each: abc, ABC, 123', code: 'weak_password' })).toMatch(/uppercase/);
+  });
+  it('maps a reused password on reset', () => {
+    expect(mapAuthError({ message: 'New password should be different from the old password.', code: 'same_password' })).toMatch(/not used/);
+  });
+  it('maps sign-up being switched off', () => {
+    expect(mapAuthError({ message: 'Signups not allowed for this instance', code: 'signup_disabled' })).toMatch(/cannot be created/);
+  });
+});

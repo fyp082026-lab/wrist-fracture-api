@@ -212,7 +212,7 @@ def delete_me(user=Depends(verify_token)):
         raise HTTPException(403, "Administrator accounts cannot be deleted from the app.")
     prefix = f"{user.id}/"
     rows = supabase.table("scans").select("image_path").eq("user_id", user.id).execute().data or []
-    paths = {r["image_path"] for r in rows if r.get("image_path", "").startswith(prefix)}
+    paths = {r["image_path"] for r in rows if (r.get("image_path") or "").startswith(prefix)}
     try:
         listed = supabase.storage.from_("wrist-xrays").list(user.id, {"limit": 1000}) or []
         paths |= {prefix + o["name"] for o in listed if o.get("name")}

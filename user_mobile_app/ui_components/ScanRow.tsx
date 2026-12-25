@@ -32,12 +32,13 @@ export function ScanRow({ item }: { item: ScanListItem }) {
           {p ? `${formatAgeMonths(p.age_months)} · ${p.gender === 'F' ? 'Female' : 'Male'}` : 'Patient details unavailable'}
           {` · ${ANALYSIS_MODE_INFO[item.mode].title}`}
         </Text>
-        {item.status === 'completed' && item.result && !runsFracture(item.mode) ? (
+        {item.status === 'completed' && item.result && xrayWarningFrom(item.result.clinical_disclaimer) ? (
+          // Checked first, so a flagged bone-age-only scan shows no bone age here either (item 1).
+          <Chip label="Check this image" icon="alert-circle-outline" tone="neutral" />
+        ) : item.status === 'completed' && item.result && !runsFracture(item.mode) ? (
           <Text style={[styles.meta, TABULAR_NUMBERS]}>
             Bone age {item.result.bone_age_months != null ? formatAgeMonths(item.result.bone_age_months) : 'not available'}
           </Text>
-        ) : item.status === 'completed' && item.result && xrayWarningFrom(item.result.clinical_disclaimer) ? (
-          <Chip label="Check this image" icon="help-circle-outline" tone="neutral" />
         ) : item.status === 'completed' && item.result ? (
           <FindingChip fracture={item.result.fracture_detected} confidence={item.result.confidence} />
         ) : (

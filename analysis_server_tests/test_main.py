@@ -443,3 +443,12 @@ def test_patient_age_months_has_no_default(monkeypatch):
     main = load_app(monkeypatch, tokens)
     req = main.AnalyzeRequest(scan_id="s", image_path="u1/s.jpg", patient_gender="M")
     assert req.patient_age_months is None
+
+
+def test_delete_me_ignores_scans_without_an_image_path(monkeypatch):
+    scans = [{"user_id": "u1", "image_path": None}, {"user_id": "u1", "image_path": "u1/a.jpg"}]
+    c, calls = delete_app(monkeypatch, scans, listed=[])
+    r = c.delete("/me", headers={"Authorization": "Bearer user-token"})
+    assert r.status_code == 200
+    assert calls["removed"] == ["u1/a.jpg"]
+    assert calls["deleted_user"] == "u1"

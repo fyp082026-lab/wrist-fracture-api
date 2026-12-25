@@ -59,10 +59,16 @@ export function mapAuthError(error: unknown): string {
     return 'Too many attempts. For security reasons, please wait a minute before trying again.';
   }
 
-  // Password rules
+  // Same password as before (reset screen)
+  if (message.includes('different from the old password') || code === 'same_password') {
+    return 'Choose a password you have not used for this account before.';
+  }
+
+  // Password rules (also Supabase's "Password should contain at least one character of each")
   if (
-    message.includes('password should be') ||
-    message.includes('weak password')
+    message.includes('password should') ||
+    message.includes('weak password') ||
+    code === 'weak_password'
   ) {
     return 'Password must be at least 8 characters and include uppercase, lowercase, and numbers.';
   }
@@ -112,6 +118,11 @@ export function mapAuthError(error: unknown): string {
 
   if (message.includes('cancelled') || message.includes('canceled') || code === 'user_cancelled') {
     return 'Sign-in was cancelled.';
+  }
+
+  // Sign-up switched off in Supabase
+  if (message.includes('signups not allowed') || code === 'signup_disabled') {
+    return 'New accounts cannot be created right now. Please contact the administrator.';
   }
 
   // Supabase refuses some addresses (e.g. example.com) with 'Email address "..." is invalid'.
