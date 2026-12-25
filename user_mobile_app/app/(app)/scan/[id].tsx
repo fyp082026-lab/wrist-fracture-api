@@ -17,7 +17,9 @@ import {
   ANALYSIS_MODE_INFO,
   DEFAULT_CLINICAL_DISCLAIMER,
   bandEvidence,
+  UNRELIABLE_RESULT_TEXT,
   formatAgeMonths,
+  isUnreliableResult,
   runsBoneAge,
   runsFracture,
   fractureTypeText,
@@ -77,6 +79,8 @@ export default function ScanResult() {
   const p = record.patient;
   const boneAge = r?.bone_age_months;
   const xrayWarning = xrayWarningFrom(r?.clinical_disclaimer);
+  // A flagged image hides every model output, bone age included (test report item 1).
+  const unreliable = isUnreliableResult(r);
   const ageDiff = boneAge != null && p ? Math.round(boneAge - p.age_months) : null;
 
   return (
@@ -96,9 +100,7 @@ export default function ScanResult() {
                   <>
                     <Banner kind="warning" message={`Check this image. ${xrayWarning}`} />
                     <Chip label="Check this image" icon="help-circle-outline" tone="neutral" />
-                    <Text style={ui.body}>
-                      The model&apos;s answer is not reliable for an image that may not be a wrist X-ray, so no finding is shown.
-                    </Text>
+                    <Text style={ui.body}>{UNRELIABLE_RESULT_TEXT}</Text>
                   </>
                 ) : (
                   <>
@@ -116,7 +118,7 @@ export default function ScanResult() {
                     ) : null}
                   </>
                 )}
-                <Row label="Top confidence" value={r.confidence != null ? `${Math.round(r.confidence * 100)}%` : 'Not available'} />
+                {xrayWarning ? null : <Row label="Top confidence" value={r.confidence != null ? `${Math.round(r.confidence * 100)}%` : 'Not available'} />}
               </>
             ) : (
               <NotRun />
@@ -125,7 +127,9 @@ export default function ScanResult() {
 
           <Card style={styles.section}>
             <Text style={ui.label}>BONE AGE · {ANALYSIS_MODE_INFO.bone_age.model.toUpperCase()}</Text>
-            {runsBoneAge(r.analysis_mode) ? (
+            {runsBoneAge(r.analysis_mode) && unreliable ? (
+              <Text style={ui.body}>{UNRELIABLE_RESULT_TEXT}</Text>
+            ) : runsBoneAge(r.analysis_mode) ? (
               <>
                 <Row label="Estimated bone age" value={boneAge != null ? formatAgeMonths(boneAge) : 'Not available'} />
                 <Row label="Actual age" value={p ? formatAgeMonths(p.age_months) : 'Unknown'} />
