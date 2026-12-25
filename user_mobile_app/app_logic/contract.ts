@@ -421,6 +421,21 @@ export function isUnreliableResult(result: { clinical_disclaimer?: string | null
 export const UNRELIABLE_RESULT_TEXT =
   "The model's answer is not reliable for an image that may not be a wrist X-ray, so no result is shown.";
 
+/** The bone age model's test result (README, model_evaluation): mean absolute error 6.9 months,
+ * and 83.5% of 1,262 test X-rays within 12 months of the true bone age. */
+export const BONE_AGE_RANGE_MONTHS = 12;
+export const BONE_AGE_RANGE_NOTE =
+  'In our test set, 83 out of 100 X-rays were within 12 months of the true bone age (average error 6.9 months).';
+
+/** The likely range shown around an estimated bone age, never below 0 (test report item 13).
+ * Result goes to: the result screen, beside the estimate. */
+export function boneAgeRange(estimateMonths: number): { low: number; high: number } {
+  return {
+    low: Math.max(0, estimateMonths - BONE_AGE_RANGE_MONTHS),
+    high: estimateMonths + BONE_AGE_RANGE_MONTHS,
+  };
+}
+
 /** What the result screen says about the fracture type (Fusion AI). Input: the type from the
  * result (null when not run, or when no box was found). Result goes to: the result screen
  * (app/(app)/scan/[id].tsx), under the finding. Always labelled as an AI estimate. */

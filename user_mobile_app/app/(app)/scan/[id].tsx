@@ -17,7 +17,9 @@ import {
   ANALYSIS_MODE_INFO,
   DEFAULT_CLINICAL_DISCLAIMER,
   bandEvidence,
+  BONE_AGE_RANGE_NOTE,
   UNRELIABLE_RESULT_TEXT,
+  boneAgeRange,
   formatAgeMonths,
   isUnreliableResult,
   runsBoneAge,
@@ -158,10 +160,14 @@ export default function ScanResult() {
             ) : runsBoneAge(r.analysis_mode) ? (
               <>
                 <Row label="Estimated bone age" value={boneAge != null ? formatAgeMonths(boneAge) : 'Not available'} />
+                {boneAge != null ? (
+                  <Row label="Likely range" value={`${formatAgeMonths(boneAgeRange(boneAge).low)} – ${formatAgeMonths(boneAgeRange(boneAge).high)}`} />
+                ) : null}
                 <Row label="Actual age" value={p ? formatAgeMonths(p.age_months) : 'Unknown'} />
                 {ageDiff != null ? (
                   <Row label="Bone age vs. actual age" value={ageDiff === 0 ? 'Same' : `${ageDiff > 0 ? '+' : '−'}${formatAgeMonths(Math.abs(ageDiff))}`} />
                 ) : null}
+                {boneAge != null ? <Text style={ui.hint}>{BONE_AGE_RANGE_NOTE}</Text> : null}
               </>
             ) : (
               <NotRun />
