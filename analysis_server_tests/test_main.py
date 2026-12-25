@@ -71,7 +71,7 @@ def test_analyze_is_for_users_only(monkeypatch):
     assert c.post("/analyze", json=body, headers={"Authorization": "Bearer admin-token"}).status_code == 403
     # A user passes the role check; without the models the server answers 503, not a crash.
     assert c.post("/analyze", json=body, headers={"Authorization": "Bearer user-token"}).status_code == 503
-    assert c.post("/analyze", json=body).status_code == 422
+    assert c.post("/analyze", json=body).status_code == 401
 
 
 def test_rejected_server_key_is_503_not_401(monkeypatch):
@@ -360,3 +360,95 @@ def test_both_mode_does_not_run_fusion(monkeypatch):
     r = analyze_mode(c, "both")
     assert r.status_code == 200 and seen == []
     assert r.json()["fracture_type"] is None
+
+
+# Test report item 6: users can delete their own account from the app (DELETE /me).
+def delete_app(monkeypatch, scans, listed, fail_remove=False):
+    main = load_app(monkeypatch, tokens)
+    calls = {"removed": None, "deleted_user": None}
+
+    def remove(paths):
+        if fail_remove:
+            raise RuntimeError("storage down")
+        calls["removed"] = paths
+
+    def delete_user(uid):
+        calls["deleted_user"] = uid
+
+    def table(name):
+        if name == "profiles":
+            return Q([{"id": k, "role": v} for k, v in PROFILES.items()])
+        return Q(scans if name == "scans" else [])
+
+    monkeypatch.setattr(main, "supabase", SimpleNamespace(
+        auth=SimpleNamespace(get_user=tokens, admin=SimpleNamespace(delete_user=delete_user)),
+        table=table,
+        storage=SimpleNamespace(from_=lambda _b: SimpleNamespace(remove=remove, list=lambda *_a, **_k: listed)),
+    ))
+    return TestClient(main.app), calls
+
+
+def test_delete_me_removes_images_then_the_account(monkeypatch):
+    scans = [{"user_id": "u1", "image_path": "u1/a.jpg"}, {"user_id": "u1", "image_path": "u1/b.jpg"},
+             {"user_id": "other", "image_path": "other/c.jpg"}]
+    c, calls = delete_app(monkeypatch, scans, listed=[{"name": "b.jpg"}, {"name": "orphan.jpg"}])
+    r = c.delete("/me", headers={"Authorization": "Bearer user-token"})
+    assert r.status_code == 200
+    assert calls["removed"] == ["u1/a.jpg", "u1/b.jpg", "u1/orphan.jpg"]
+    assert calls["deleted_user"] == "u1"
+
+
+def test_delete_me_refuses_admins(monkeypatch):
+    c, calls = delete_app(monkeypatch, [], listed=[])
+    r = c.delete("/me", headers={"Authorization": "Bearer admin-token"})
+    assert r.status_code == 403
+    assert calls["deleted_user"] is None
+
+
+def test_delete_me_keeps_the_account_when_images_cannot_be_removed(monkeypatch):
+    c, calls = delete_app(monkeypatch, [{"user_id": "u1", "image_path": "u1/a.jpg"}], listed=[], fail_remove=True)
+    r = c.delete("/me", headers={"Authorization": "Bearer user-token"})
+    assert r.status_code == 502
+    assert calls["deleted_user"] is None
+
+
+def test_delete_me_needs_a_valid_token(monkeypatch):
+    c, calls = delete_app(monkeypatch, [], listed=[])
+    assert c.delete("/me", headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert calls["deleted_user"] is None
+
+
+# Test report items 14, 16 and 17.
+def test_api_docs_are_off_by_default(monkeypatch):
+    monkeypatch.delenv("ENABLE_API_DOCS", raising=False)
+    c = TestClient(load_app(monkeypatch, tokens).app)
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert c.get(path).status_code == 404
+
+
+def test_api_docs_can_be_turned_on_for_local_work(monkeypatch):
+    monkeypatch.setenv("ENABLE_API_DOCS", "1")
+    c = TestClient(load_app(monkeypatch, tokens).app)
+    assert c.get("/openapi.json").status_code == 200
+
+
+def test_missing_token_is_401_not_422(monkeypatch):
+    c = TestClient(load_app(monkeypatch, tokens).app)
+    assert c.get("/me").status_code == 401
+    assert c.post("/analyze", json={"scan_id": "s", "image_path": "u1/s.jpg", "patient_gender": "M"}).status_code == 401
+    assert c.get("/admin/api/users").status_code == 401
+
+
+def test_patient_age_months_has_no_default(monkeypatch):
+    main = load_app(monkeypatch, tokens)
+    req = main.AnalyzeRequest(scan_id="s", image_path="u1/s.jpg", patient_gender="M")
+    assert req.patient_age_months is None
+
+
+def test_delete_me_ignores_scans_without_an_image_path(monkeypatch):
+    scans = [{"user_id": "u1", "image_path": None}, {"user_id": "u1", "image_path": "u1/a.jpg"}]
+    c, calls = delete_app(monkeypatch, scans, listed=[])
+    r = c.delete("/me", headers={"Authorization": "Bearer user-token"})
+    assert r.status_code == 200
+    assert calls["removed"] == ["u1/a.jpg"]
+    assert calls["deleted_user"] == "u1"

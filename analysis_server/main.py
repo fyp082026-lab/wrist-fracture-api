@@ -32,7 +32,15 @@ from analysis_server import fusion
 # @app.post below adds one URL to it.
 logger = logging.getLogger("analysis_server")
 
-app = FastAPI(title="PediaFracture API")
+# The interactive API pages (/docs, /redoc, /openapi.json) listed every route, admin ones included,
+# to anyone (test report item 14). They are off unless ENABLE_API_DOCS=1, e.g. for local work.
+_api_docs = os.environ.get("ENABLE_API_DOCS") == "1"
+app = FastAPI(
+    title="PediaFracture API",
+    docs_url="/docs" if _api_docs else None,
+    redoc_url="/redoc" if _api_docs else None,
+    openapi_url="/openapi.json" if _api_docs else None,
+)
 
 # Supabase client with the service-role key (full database access, bypasses RLS).
 # Used by every function below and passed on to the admin router at the bottom.
@@ -98,8 +106,9 @@ class AnalyzeRequest(BaseModel):
 
     scan_id: str
     image_path: str
-    # Age comes from the patient row; the value sent here is read but not used.
-    patient_age_months: int = 84
+    # Age always comes from the patient row. Older app builds still send this, so it is accepted,
+    # but it has no default and is never used (test report item 17).
+    patient_age_months: Optional[int] = None
     # The gender, "M" or "F". Current app builds send patient_gender; builds from before
     # the rename send the same value as patient_sex. Either name is accepted. A request
     # with neither is refused, and it must agree with the patient row.
@@ -124,13 +133,16 @@ class AnalyzeRequest(BaseModel):
         return self.patient_gender or self.patient_sex
 
 
-def verify_token(authorization: str = Header(...)):
+def verify_token(authorization: Optional[str] = Header(None)):
     """Returns the Supabase user for a valid `Authorization: Bearer <token>`.
 
     Input: the sign-in token sent by the mobile app or the admin website.
     Result goes to: /me, /analyze and every /admin/api route (as `user`), which
     then pass user.id to get_role(). An invalid token stops the request with 401.
     """
+    # A missing header is a missing sign-in: 401, not FastAPI's 422 (test report item 16).
+    if not authorization:
+        raise HTTPException(401, "Sign-in required")
     if not authorization.startswith("Bearer "):
         raise HTTPException(401, "Invalid auth header")
     try:
@@ -185,6 +197,39 @@ def me(user=Depends(verify_token)):
     admin accounts and lets user accounts in.
     """
     return {"id": user.id, "email": user.email, "role": get_role(user.id)}
+
+
+@app.delete("/me")
+def delete_me(user=Depends(verify_token)):
+    """Deletes the signed-in user's account and everything it holds (test report item 6).
+
+    Order: the X-ray files in storage first (the database does not remove them), then the auth
+    user, whose deletion cascades to profiles, patients, scans, analysis_results and detections.
+    Admin accounts are refused here so the dashboard cannot lose its only admin by mistake.
+    Result goes to: the mobile app's Profile screen ("Delete account"), which then signs out.
+    """
+    if get_role(user.id) == "admin":
+        raise HTTPException(403, "Administrator accounts cannot be deleted from the app.")
+    prefix = f"{user.id}/"
+    rows = supabase.table("scans").select("image_path").eq("user_id", user.id).execute().data or []
+    paths = {r["image_path"] for r in rows if (r.get("image_path") or "").startswith(prefix)}
+    try:
+        listed = supabase.storage.from_("wrist-xrays").list(user.id, {"limit": 1000}) or []
+        paths |= {prefix + o["name"] for o in listed if o.get("name")}
+    except Exception:
+        logger.warning("Could not list stored X-rays for %s; removing the ones the scans name", user.id)
+    if paths:
+        try:
+            supabase.storage.from_("wrist-xrays").remove(sorted(paths))
+        except Exception:
+            logger.exception("Could not remove stored X-rays for %s", user.id)
+            raise HTTPException(502, "Could not delete your X-ray images. Nothing was deleted; please try again.")
+    try:
+        supabase.auth.admin.delete_user(user.id)
+    except Exception:
+        logger.exception("Could not delete auth user %s", user.id)
+        raise HTTPException(502, "Your images were deleted, but the account could not be. Please try again.")
+    return {"deleted": True, "images_removed": len(paths)}
 
 
 @app.post("/analyze")

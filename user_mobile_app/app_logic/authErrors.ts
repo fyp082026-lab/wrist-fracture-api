@@ -59,10 +59,16 @@ export function mapAuthError(error: unknown): string {
     return 'Too many attempts. For security reasons, please wait a minute before trying again.';
   }
 
-  // Password rules
+  // Same password as before (reset screen)
+  if (message.includes('different from the old password') || code === 'same_password') {
+    return 'Choose a password you have not used for this account before.';
+  }
+
+  // Password rules (also Supabase's "Password should contain at least one character of each")
   if (
-    message.includes('password should be') ||
-    message.includes('weak password')
+    message.includes('password should') ||
+    message.includes('weak password') ||
+    code === 'weak_password'
   ) {
     return 'Password must be at least 8 characters and include uppercase, lowercase, and numbers.';
   }
@@ -114,12 +120,23 @@ export function mapAuthError(error: unknown): string {
     return 'Sign-in was cancelled.';
   }
 
+  // Sign-up switched off in Supabase
+  if (message.includes('signups not allowed') || code === 'signup_disabled') {
+    return 'New accounts cannot be created right now. Please contact the administrator.';
+  }
+
+  // Supabase refuses some addresses (e.g. example.com) with 'Email address "..." is invalid'.
+  if (message.includes('email address') && message.includes('invalid')) {
+    return 'This email address cannot be used. Please check it or use another address.';
+  }
+
   // PostgreSQL RLS 42501 (Permission Denied, not Session Expired!)
   if (err.code === '42501') {
     return 'Permission denied by database security policy. Please contact your system administrator.';
   }
 
-  return err.message || 'Authentication failed. Please try again.';
+  // Anything not recognised above: a plain message, never Supabase's raw text (test report polish list).
+  return 'Something went wrong. Please try again.';
 }
 
 /** What evaluatePasswordStrength() returns: a score, a label and which rules are met. */
@@ -174,6 +191,30 @@ export function evaluatePasswordStrength(password: string): PasswordStrength {
     hasNumber,
     hasSpecial,
   };
+}
+
+/** The rule shown under the password field on sign-up. */
+export const PASSWORD_RULE_TEXT = 'Use 8+ characters with upper and lower case and a number.';
+
+/** Why a new password is not accepted, or null when it meets the rule (8+ characters, upper and
+ * lower case, a number). Result goes to: AuthContext signUp() and updatePassword(), which refuse
+ * the password before contacting Supabase (test report item 3). */
+export function passwordProblem(password: string): string | null {
+  const s = evaluatePasswordStrength(password);
+  if (!s.hasMinLength) return 'Password must be at least 8 characters.';
+  if (!s.hasUpper || !s.hasLower || !s.hasNumber) {
+    return 'Password must include an uppercase letter, a lowercase letter and a number.';
+  }
+  return null;
+}
+
+/** Why a full name is not accepted, or null. Used on sign-up and when saving the Profile, so an
+ * account can never end up with an empty or one-letter name (test report item 9). */
+export function fullNameProblem(name: string | null | undefined): string | null {
+  const clean = (name ?? '').trim();
+  if (!clean) return 'Please enter your full name.';
+  if (clean.length < 2) return 'Please enter your full name, not just an initial.';
+  return null;
 }
 
 /** Quick shape check of an email address. Result goes to: AuthContext, before it contacts Supabase. */

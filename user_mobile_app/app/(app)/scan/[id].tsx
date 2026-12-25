@@ -8,7 +8,7 @@
  * While the server is still working, it re-reads the record every 5 seconds.
  */
 import { useCallback, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SPACING } from '@/design_theme/theme';
 import { Banner, Button, Card, Chip, FindingChip, Header, Loading, Row, Screen, StatusChip, styles as ui } from '@/ui_components/ui';
@@ -17,7 +17,11 @@ import {
   ANALYSIS_MODE_INFO,
   DEFAULT_CLINICAL_DISCLAIMER,
   bandEvidence,
+  BONE_AGE_RANGE_NOTE,
+  UNRELIABLE_RESULT_TEXT,
+  boneAgeRange,
   formatAgeMonths,
+  isUnreliableResult,
   runsBoneAge,
   runsFracture,
   fractureTypeText,
@@ -25,6 +29,7 @@ import {
 } from '@/app_logic/contract';
 import { formatFullScanDate } from '@/app_logic/format';
 import { getScanRecord, type ScanRecord } from '@/app_logic/records';
+import { deleteScan } from '@/app_logic/deletion';
 
 const POLL_MS = 5000;
 
@@ -59,6 +64,31 @@ export default function ScanResult() {
     }, [pending, load])
   );
 
+  const [deleting, setDeleting] = useState(false);
+
+  // Deletes this scan (image, result and record) after asking, then goes to History.
+  const doDelete = async () => {
+    setDeleting(true);
+    try {
+      await deleteScan(String(id));
+      router.replace('/history');
+    } catch (e) {
+      setDeleting(false);
+      setError((e as Error).message);
+    }
+  };
+  const confirmDelete = () => {
+    const text = 'The X-ray, its AI result and the scan record will be removed. This cannot be undone.';
+    if (Platform.OS === 'web') {
+      if (globalThis.confirm?.(`Delete this scan? ${text}`)) doDelete();
+      return;
+    }
+    Alert.alert('Delete this scan?', text, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: doDelete },
+    ]);
+  };
+
   // Back goes to the previous screen, or Home when this screen was opened directly.
   const back = () => (router.canGoBack() ? router.back() : router.replace('/home'));
 
@@ -77,6 +107,8 @@ export default function ScanResult() {
   const p = record.patient;
   const boneAge = r?.bone_age_months;
   const xrayWarning = xrayWarningFrom(r?.clinical_disclaimer);
+  // A flagged image hides every model output, bone age included (test report item 1).
+  const unreliable = isUnreliableResult(r);
   const ageDiff = boneAge != null && p ? Math.round(boneAge - p.age_months) : null;
 
   return (
@@ -95,10 +127,8 @@ export default function ScanResult() {
                 {xrayWarning ? (
                   <>
                     <Banner kind="warning" message={`Check this image. ${xrayWarning}`} />
-                    <Chip label="Check this image" icon="help-circle-outline" tone="neutral" />
-                    <Text style={ui.body}>
-                      The model&apos;s answer is not reliable for an image that may not be a wrist X-ray, so no finding is shown.
-                    </Text>
+                    <Chip label="Check this image" icon="alert-circle-outline" tone="neutral" />
+                    <Text style={ui.body}>{UNRELIABLE_RESULT_TEXT}</Text>
                   </>
                 ) : (
                   <>
@@ -116,7 +146,7 @@ export default function ScanResult() {
                     ) : null}
                   </>
                 )}
-                <Row label="Top confidence" value={r.confidence != null ? `${Math.round(r.confidence * 100)}%` : 'Not available'} />
+                {xrayWarning ? null : <Row label="Top confidence" value={r.confidence != null ? `${Math.round(r.confidence * 100)}%` : 'Not available'} />}
               </>
             ) : (
               <NotRun />
@@ -125,13 +155,19 @@ export default function ScanResult() {
 
           <Card style={styles.section}>
             <Text style={ui.label}>BONE AGE · {ANALYSIS_MODE_INFO.bone_age.model.toUpperCase()}</Text>
-            {runsBoneAge(r.analysis_mode) ? (
+            {runsBoneAge(r.analysis_mode) && unreliable ? (
+              <Text style={ui.body}>{UNRELIABLE_RESULT_TEXT}</Text>
+            ) : runsBoneAge(r.analysis_mode) ? (
               <>
                 <Row label="Estimated bone age" value={boneAge != null ? formatAgeMonths(boneAge) : 'Not available'} />
+                {boneAge != null ? (
+                  <Row label="Likely range" value={`${formatAgeMonths(boneAgeRange(boneAge).low)} – ${formatAgeMonths(boneAgeRange(boneAge).high)}`} />
+                ) : null}
                 <Row label="Actual age" value={p ? formatAgeMonths(p.age_months) : 'Unknown'} />
                 {ageDiff != null ? (
                   <Row label="Bone age vs. actual age" value={ageDiff === 0 ? 'Same' : `${ageDiff > 0 ? '+' : '−'}${formatAgeMonths(Math.abs(ageDiff))}`} />
                 ) : null}
+                {boneAge != null ? <Text style={ui.hint}>{BONE_AGE_RANGE_NOTE}</Text> : null}
               </>
             ) : (
               <NotRun />
@@ -180,6 +216,7 @@ export default function ScanResult() {
       <View style={{ gap: SPACING.sm }}>
         <Button title="New scan" icon="add-circle-outline" onPress={() => router.replace('/scan/new')} />
         <Button title="Back to home" variant="secondary" onPress={() => router.replace('/home')} />
+        {pending ? null : <Button title="Delete scan" variant="danger" icon="trash-outline" onPress={confirmDelete} loading={deleting} />}
       </View>
       <Text style={[ui.disclaimer, { marginTop: SPACING.lg }]}>{r?.clinical_disclaimer || DEFAULT_CLINICAL_DISCLAIMER}</Text>
     </Screen>

@@ -10,16 +10,18 @@ import { COLORS, FONTS, RADIUS, SPACING } from '@/design_theme/theme';
 import { Banner, EmptyState, Header, Loading, Screen, TextField } from '@/ui_components/ui';
 import { ScanRow } from '@/ui_components/ScanRow';
 import { useScans } from '@/scan_data_hooks/useScans';
+import { matchesHistoryFilter, type HistoryFilter } from '@/app_logic/records';
 
 // The filter chips above the list.
-const FILTERS = [
+const FILTERS: { key: HistoryFilter; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'fracture', label: 'Fracture suggested' },
   { key: 'clear', label: 'No fracture' },
+  { key: 'review', label: 'Needs review' },
   { key: 'pending', label: 'In progress' },
   { key: 'failed', label: 'Failed' },
-] as const;
-type FilterKey = (typeof FILTERS)[number]['key'];
+];
+type FilterKey = HistoryFilter;
 
 export default function History() {
   const { items, error, refreshing, refresh } = useScans(200);
@@ -31,27 +33,22 @@ export default function History() {
     const q = query.trim().toLowerCase();
     return (items ?? []).filter((s) => {
       if (q && !(s.patient?.patient_code ?? '').toLowerCase().includes(q)) return false;
-      switch (filter) {
-        case 'fracture': return s.result?.fracture_detected === true;
-        case 'clear': return s.result?.fracture_detected === false;
-        case 'pending': return s.status === 'uploaded' || s.status === 'analyzing';
-        case 'failed': return s.status === 'failed';
-        default: return true;
-      }
+      return matchesHistoryFilter(s, filter);
     });
   }, [items, filter, query]);
 
   return (
     <Screen onRefresh={refresh} refreshing={refreshing}>
-      <Header title="History" subtitle={items ? `${items.length} scan${items.length === 1 ? '' : 's'}` : undefined} />
+      <Header title="History" subtitle={items ? (filter === 'all' && !query.trim() ? `${items.length} scan${items.length === 1 ? '' : 's'}` : `${shown.length} of ${items.length} scans`) : undefined} />
       <TextField label="Search" icon="search-outline" placeholder="Patient code" value={query} onChangeText={setQuery} autoCapitalize="characters" />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterBar} contentContainerStyle={styles.filters}>
         {FILTERS.map((f) => (
           <Pressable
             key={f.key}
             onPress={() => setFilter(f.key)}
             style={[styles.filter, filter === f.key && styles.filterOn]}
             accessibilityRole="button"
+            accessibilityLabel={f.label}
             accessibilityState={{ selected: filter === f.key }}>
             <Text style={[styles.filterText, filter === f.key && { color: COLORS.primaryBright }]}>{f.label}</Text>
           </Pressable>
@@ -68,7 +65,10 @@ export default function History() {
 }
 
 const styles = StyleSheet.create({
-  filters: { gap: SPACING.sm, paddingBottom: SPACING.base },
+  // A horizontal ScrollView grows to fill the page by default, which stretched the chips into tall
+  // ovals (test report item 10). flexGrow 0 keeps the bar as tall as its chips.
+  filterBar: { flexGrow: 0, flexShrink: 0 },
+  filters: { gap: SPACING.sm, paddingBottom: SPACING.base, alignItems: 'center' },
   filter: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: RADIUS.full, borderWidth: 1, borderColor: COLORS.surfaceBorderHigh, backgroundColor: COLORS.surfaceLow, minHeight: 36, justifyContent: 'center' },
   filterOn: { borderColor: COLORS.primaryBright, backgroundColor: COLORS.primaryMutedBg },
   filterText: { fontFamily: FONTS.medium, fontSize: 13, color: COLORS.textSecondary },

@@ -21,7 +21,7 @@ import * as Linking from 'expo-linking';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/app_logic/supabase';
-import { isValidEmail, mapAuthError } from '@/app_logic/authErrors';
+import { fullNameProblem, isValidEmail, mapAuthError, passwordProblem } from '@/app_logic/authErrors';
 import { parseAuthUrl } from '@/app_logic/authLinks';
 import {
   ADMIN_IN_APP_MESSAGE,
@@ -218,9 +218,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // needsVerification tells the screen to open the "check your email" screen.
   const signUp: AuthState['signUp'] = useCallback(async ({ email, password, fullName, organisation }) => {
     const clean = email.trim().toLowerCase();
-    if (!fullName.trim()) return { ok: false, error: 'Please enter your full name.' };
+    const nameIssue = fullNameProblem(fullName);
+    if (nameIssue) return { ok: false, error: nameIssue };
     if (!isValidEmail(clean)) return { ok: false, error: 'Please enter a valid email address.' };
-    if (password.length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
+    const weak = passwordProblem(password);
+    if (weak) return { ok: false, error: weak };
     try {
       const { data, error } = await supabase.auth.signUp({
         email: clean,
@@ -271,7 +273,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Called by the reset-password screen: saves the new password and ends recovery mode.
   const updatePassword = useCallback(async (password: string): Promise<Result> => {
-    if (password.length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
+    const weak = passwordProblem(password);
+    if (weak) return { ok: false, error: weak };
     try {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) return { ok: false, error: mapAuthError(error) };
@@ -287,6 +290,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const updateProfile = useCallback(
     async (fields: { full_name: string; organisation: string }): Promise<Result> => {
       if (!session) return { ok: false, error: 'You are signed out.' };
+      const nameIssue = fullNameProblem(fields.full_name);
+      if (nameIssue) return { ok: false, error: nameIssue };
       try {
         setProfile(await saveProfile({ id: session.user.id, ...fields }));
         return { ok: true };

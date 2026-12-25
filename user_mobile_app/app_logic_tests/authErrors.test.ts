@@ -89,3 +89,58 @@ describe('authErrors validation & mapping', () => {
     });
   });
 });
+
+// Test report item 3: the strength rule shown on sign-up is enforced before Supabase is called.
+import { passwordProblem } from '@/app_logic/authErrors';
+describe('passwordProblem', () => {
+  it('refuses the weak example from the test report', () => {
+    expect(passwordProblem('abcdefgh')).toMatch(/uppercase/);
+  });
+  it('refuses short, no-number and no-case passwords', () => {
+    expect(passwordProblem('Ab1')).toMatch(/8 characters/);
+    expect(passwordProblem('Abcdefgh')).not.toBeNull();
+    expect(passwordProblem('ABCDEFG1')).not.toBeNull();
+    expect(passwordProblem('abcdefg1')).not.toBeNull();
+  });
+  it('accepts a password that meets the rule', () => {
+    expect(passwordProblem('Abcdefg1')).toBeNull();
+    expect(passwordProblem('Wrist-Scan-2026')).toBeNull();
+  });
+});
+
+// Test report item 9 (and the one-letter name on sign-up): a full name is required.
+import { fullNameProblem } from '@/app_logic/authErrors';
+describe('fullNameProblem', () => {
+  it('refuses empty, blank and one-letter names', () => {
+    expect(fullNameProblem('')).not.toBeNull();
+    expect(fullNameProblem('   ')).not.toBeNull();
+    expect(fullNameProblem(null)).not.toBeNull();
+    expect(fullNameProblem('A')).toMatch(/initial/);
+  });
+  it('accepts a real name', () => {
+    expect(fullNameProblem('Amaan')).toBeNull();
+    expect(fullNameProblem('  Jane Smith ')).toBeNull();
+  });
+});
+
+// Test report polish list: Supabase's raw error text is never shown.
+describe('mapAuthError fallbacks', () => {
+  it('turns the invalid-address error into a plain message', () => {
+    expect(mapAuthError({ message: 'Email address "test@example.com" is invalid' })).toMatch(/cannot be used/);
+  });
+  it('never shows an unknown raw message', () => {
+    expect(mapAuthError({ message: 'pq: something internal' })).toBe('Something went wrong. Please try again.');
+  });
+});
+
+describe('mapAuthError for Supabase password and sign-up settings', () => {
+  it("maps Supabase's character-class password rule", () => {
+    expect(mapAuthError({ message: 'Password should contain at least one character of each: abc, ABC, 123', code: 'weak_password' })).toMatch(/uppercase/);
+  });
+  it('maps a reused password on reset', () => {
+    expect(mapAuthError({ message: 'New password should be different from the old password.', code: 'same_password' })).toMatch(/not used/);
+  });
+  it('maps sign-up being switched off', () => {
+    expect(mapAuthError({ message: 'Signups not allowed for this instance', code: 'signup_disabled' })).toMatch(/cannot be created/);
+  });
+});

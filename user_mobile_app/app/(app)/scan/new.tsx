@@ -8,9 +8,9 @@
  *       4. on success the app opens the result screen: scan/[id].tsx
  *       Errors come back as AnalysisServiceError and are shown in the banner.
  */
-import { useRef, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Stack, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -65,8 +65,47 @@ export default function NewScan() {
   const abort = useRef<AbortController | null>(null);
 
   const busy = stage !== 'idle';
+  // The error banner sits at the top of the form while Analyse is at the bottom, so bring the
+  // banner into view whenever a new error appears (test report item 7).
+  const scrollRef = useRef<ScrollView>(null);
+  useEffect(() => {
+    if (error || permissionDenied) scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }, [error, permissionDenied]);
   // Age in months, as the server and the bone age model expect it.
   const ageMonths = (parseInt(years || '0', 10) || 0) * 12 + (parseInt(months || '0', 10) || 0);
+
+  // Back while uploading or analysing asks first and really cancels (test report item 8). If the
+  // screen closes anyway, the request is cancelled so the result screen never opens on its own;
+  // the server still finishes and saves the result, which then appears in History.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      abort.current?.abort();
+    };
+  }, []);
+  useEffect(() => {
+    if (!busy) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      const text = stage === 'uploading'
+        ? 'The X-ray is still uploading. If you leave now, the upload is cancelled and nothing is analysed.'
+        : 'The AI is still analysing. If you leave now, the result will appear in History when it is ready.';
+      Alert.alert('Cancel analysis?', text, [
+        { text: 'Keep waiting', style: 'cancel' },
+        {
+          text: 'Leave',
+          style: 'destructive',
+          onPress: () => {
+            abort.current?.abort();
+            router.back();
+          },
+        },
+      ]);
+      return true;
+    });
+    return () => sub.remove();
+  }, [busy, stage, router]);
 
   // Opens the camera or gallery, checks the chosen image, and stores its local
   // address in `imageUri` (previewed below, uploaded later by analyze()).
@@ -74,13 +113,14 @@ export default function NewScan() {
     setError(null);
     setPermissionDenied(false);
     try {
-      const perm =
-        source === 'camera'
-          ? await ImagePicker.requestCameraPermissionsAsync()
-          : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        setPermissionDenied(true);
-        return;
+      // The gallery opens the system photo picker, which needs no permission; only the camera asks.
+      // (Storage permissions are blocked in app.json, test report polish list.)
+      if (source === 'camera') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          setPermissionDenied(true);
+          return;
+        }
       }
       const result =
         source === 'camera'
@@ -114,7 +154,14 @@ export default function NewScan() {
     }
     const problem = validatePatient(ageMonths, gender);
     if (problem) {
-      setError(ageMonths < 1 || ageMonths > MAX_PATIENT_AGE_MONTHS ? 'Enter the patient age (up to 20 years).' : 'Select the patient gender.');
+      // A zero age and a too-high age get their own messages (test report item 12).
+      setError(
+        ageMonths < 1
+          ? 'Enter the patient age: at least 1 month.'
+          : ageMonths > MAX_PATIENT_AGE_MONTHS
+            ? 'The patient age must be 20 years or less.'
+            : 'Select the patient gender.'
+      );
       return;
     }
     setError(null);
@@ -131,6 +178,7 @@ export default function NewScan() {
         onProgress: (s) => setStage(s),
         signal: abort.current.signal,
       });
+      if (!mounted.current || abort.current?.signal.aborted) return;
       router.replace({ pathname: '/scan/[id]', params: { id: result.scan_id } });
     } catch (e) {
       setStage('idle');
@@ -148,12 +196,13 @@ export default function NewScan() {
   };
 
   return (
-    <Screen edges={['top', 'bottom', 'left', 'right']}>
+    <Screen edges={['top', 'bottom', 'left', 'right']} scrollRef={scrollRef}>
+      <Stack.Screen options={{ gestureEnabled: !busy }} />
       <Header title="New scan" subtitle="Wrist X-ray · AI-assisted analysis" onBack={busy ? undefined : () => router.back()} />
 
       {error ? <Banner kind="error" message={error} onDismiss={() => setError(null)} /> : null}
       {permissionDenied ? (
-        <Banner kind="warning" message="Permission was denied. Allow camera and photo access in Settings to continue." onDismiss={() => setPermissionDenied(false)} />
+        <Banner kind="warning" message="Camera permission was denied. Allow camera access in Settings, or choose the X-ray from the gallery." onDismiss={() => setPermissionDenied(false)} />
       ) : null}
       {permissionDenied ? <Button title="Open Settings" variant="secondary" onPress={() => Linking.openSettings()} style={{ marginBottom: SPACING.base }} /> : null}
 
@@ -182,13 +231,13 @@ export default function NewScan() {
         <Text style={[ui.h2, { marginBottom: SPACING.md }]}>2 · Patient</Text>
         <View style={styles.pickRow}>
           <View style={{ flex: 1 }}>
-            <TextField label="Age: years" placeholder="0" keyboardType="number-pad" maxLength={2} value={years} onChangeText={(t) => setYears(t.replace(/\D/g, ''))} editable={!busy} />
+            <TextField label="Age (years)" placeholder="e.g. 8" keyboardType="number-pad" maxLength={2} value={years} onChangeText={(t) => setYears(t.replace(/\D/g, ''))} editable={!busy} />
           </View>
           <View style={{ flex: 1 }}>
-            <TextField label="Months" placeholder="0" keyboardType="number-pad" maxLength={2} value={months} onChangeText={(t) => setMonths(t.replace(/\D/g, ''))} editable={!busy} />
+            <TextField label="Months" placeholder="e.g. 6" keyboardType="number-pad" maxLength={2} value={months} onChangeText={(t) => setMonths(t.replace(/\D/g, ''))} editable={!busy} />
           </View>
         </View>
-        <Text style={ui.label}>gender</Text>
+        <Text style={ui.label}>Gender</Text>
         <View style={styles.pickRow}>
           {(['M', 'F'] as PatientGender[]).map((s) => (
             <Pressable
@@ -197,6 +246,7 @@ export default function NewScan() {
               onPress={() => setGender(s)}
               style={[styles.segment, gender === s && styles.segmentOn]}
               accessibilityRole="radio"
+              accessibilityLabel={s === 'M' ? 'Male' : 'Female'}
               accessibilityState={{ checked: gender === s }}>
               <Ionicons name={gender === s ? 'radio-button-on' : 'radio-button-off'} size={18} color={gender === s ? COLORS.primaryBright : COLORS.textMuted} />
               <Text style={[styles.segmentText, gender === s && { color: COLORS.textPrimary }]}>{s === 'M' ? 'Male' : 'Female'}</Text>
@@ -260,7 +310,7 @@ export default function NewScan() {
 /** One of the two large "Take photo" / "Choose from gallery" buttons. */
 function PickTile({ icon, label, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.tile, pressed && { backgroundColor: COLORS.surface }]} accessibilityRole="button">
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.tile, pressed && { backgroundColor: COLORS.surface }]} accessibilityRole="button" accessibilityLabel={label}>
       <Ionicons name={icon} size={28} color={COLORS.primaryBright} />
       <Text style={styles.tileText}>{label}</Text>
     </Pressable>

@@ -50,7 +50,7 @@ export default function ResetPassword() {
   return (
     <AuthShell title="Choose a new password" subtitle={session.user.email ?? ''}>
       {error ? <Banner kind="error" message={error} onDismiss={() => setError(null)} /> : null}
-      <TextField label="New password" icon="lock-closed-outline" password autoComplete="new-password" textContentType="newPassword" value={password} onChangeText={setPassword} hint="At least 8 characters." />
+      <TextField label="New password" icon="lock-closed-outline" password autoComplete="new-password" textContentType="newPassword" value={password} onChangeText={setPassword} hint="8+ characters with upper and lower case and a number." />
       <TextField label="Confirm new password" icon="lock-closed-outline" password autoComplete="new-password" value={confirm} onChangeText={setConfirm} onSubmitEditing={submit} />
       <Button title="Save password" onPress={submit} loading={busy} style={{ marginBottom: 12 }} />
       <Button title="Cancel" variant="ghost" onPress={() => signOut()} />

@@ -242,3 +242,14 @@ describe('analysis modes', () => {
     expect(ANALYSIS_MODES).toContain('both');
   });
 });
+
+// Test report item 13: bone age is shown with a likely range, not as an exact figure.
+import { boneAgeRange } from '@/app_logic/contract';
+describe('boneAgeRange', () => {
+  it('is 12 months either side of the estimate', () => {
+    expect(boneAgeRange(84)).toEqual({ low: 72, high: 96 });
+  });
+  it('never goes below 0', () => {
+    expect(boneAgeRange(5).low).toBe(0);
+  });
+});

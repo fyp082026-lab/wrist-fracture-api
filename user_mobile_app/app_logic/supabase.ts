@@ -6,6 +6,8 @@
  * (sign-in), analysis.ts (create scan, upload X-ray), records.ts (history) and
  * account.ts (profile).
  */
+// Must run before supabase-js is used: PKCE needs crypto.subtle (test report item 5).
+import '@/app_logic/webCrypto';
 import { AppState, Platform } from 'react-native';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '@/app_logic/config';

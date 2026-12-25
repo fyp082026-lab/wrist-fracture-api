@@ -11,6 +11,8 @@ import { COLORS, FONTS, SPACING } from '@/design_theme/theme';
 import { Banner, Button, Card, Header, Screen, TextField, styles as ui } from '@/ui_components/ui';
 import { useAuth } from '@/auth_session/AuthContext';
 import { initialsFromName } from '@/app_logic/format';
+import { deleteAccount } from '@/app_logic/deletion';
+import Constants from 'expo-constants';
 
 /** Keyed on the stored values so the form re-initialises when the profile loads. */
 export default function Profile() {
@@ -42,6 +44,31 @@ function ProfileView({ banner, setBanner }: { banner: { kind: 'success' | 'error
   const resetPassword = async () => {
     const res = await sendPasswordReset(email);
     setBanner(res.ok ? { kind: 'success', text: `Password reset link sent to ${email}.` } : { kind: 'error', text: res.error });
+  };
+
+  const [deleting, setDeleting] = useState(false);
+
+  // Deletes the account and all its scans, patients and X-rays on the server, then signs out.
+  const doDeleteAccount = async () => {
+    setDeleting(true);
+    try {
+      await deleteAccount();
+      await signOut();
+    } catch (e) {
+      setDeleting(false);
+      setBanner({ kind: 'error', text: (e as Error).message });
+    }
+  };
+  const confirmDeleteAccount = () => {
+    const text = 'Your account, every scan, patient record and X-ray image will be deleted. This cannot be undone.';
+    if (Platform.OS === 'web') {
+      if (globalThis.confirm?.(`Delete your account? ${text}`)) doDeleteAccount();
+      return;
+    }
+    Alert.alert('Delete your account?', text, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete account', style: 'destructive', onPress: doDeleteAccount },
+    ]);
   };
 
   // Ask before signing out (the web build has no native alert, so it signs out directly).
@@ -82,6 +109,10 @@ function ProfileView({ banner, setBanner }: { banner: { kind: 'success' | 'error
       </Card>
 
       <Button title="Sign out" variant="danger" icon="log-out-outline" onPress={confirmSignOut} />
+      <Button title="Delete account" variant="ghost" icon="trash-outline" onPress={confirmDeleteAccount} loading={deleting} style={{ marginTop: SPACING.base }} />
+      <Text style={[ui.hint, { textAlign: 'center', marginTop: SPACING.lg }]}>
+        PediaFracture AI {Constants.expoConfig?.version ?? ''}
+      </Text>
     </Screen>
   );
 }
