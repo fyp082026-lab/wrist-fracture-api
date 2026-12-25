@@ -113,13 +113,14 @@ export default function NewScan() {
     setError(null);
     setPermissionDenied(false);
     try {
-      const perm =
-        source === 'camera'
-          ? await ImagePicker.requestCameraPermissionsAsync()
-          : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        setPermissionDenied(true);
-        return;
+      // The gallery opens the system photo picker, which needs no permission; only the camera asks.
+      // (Storage permissions are blocked in app.json, test report polish list.)
+      if (source === 'camera') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          setPermissionDenied(true);
+          return;
+        }
       }
       const result =
         source === 'camera'
@@ -201,7 +202,7 @@ export default function NewScan() {
 
       {error ? <Banner kind="error" message={error} onDismiss={() => setError(null)} /> : null}
       {permissionDenied ? (
-        <Banner kind="warning" message="Permission was denied. Allow camera and photo access in Settings to continue." onDismiss={() => setPermissionDenied(false)} />
+        <Banner kind="warning" message="Camera permission was denied. Allow camera access in Settings, or choose the X-ray from the gallery." onDismiss={() => setPermissionDenied(false)} />
       ) : null}
       {permissionDenied ? <Button title="Open Settings" variant="secondary" onPress={() => Linking.openSettings()} style={{ marginBottom: SPACING.base }} /> : null}
 
