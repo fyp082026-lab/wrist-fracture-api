@@ -36,8 +36,11 @@ export function Screen({
   onRefresh,
   edges = ['top', 'left', 'right'],
   contentStyle,
+  scrollRef,
 }: {
   children: React.ReactNode;
+  /** Lets a screen scroll itself, e.g. back to an error banner at the top. */
+  scrollRef?: React.Ref<ScrollView>;
   scroll?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
@@ -50,6 +53,7 @@ export function Screen({
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {scroll ? (
           <ScrollView
+            ref={scrollRef}
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
             refreshControl={

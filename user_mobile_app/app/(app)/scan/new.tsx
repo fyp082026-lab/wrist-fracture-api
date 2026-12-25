@@ -8,8 +8,8 @@
  *       4. on success the app opens the result screen: scan/[id].tsx
  *       Errors come back as AnalysisServiceError and are shown in the banner.
  */
-import { useRef, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
@@ -65,6 +65,12 @@ export default function NewScan() {
   const abort = useRef<AbortController | null>(null);
 
   const busy = stage !== 'idle';
+  // The error banner sits at the top of the form while Analyse is at the bottom, so bring the
+  // banner into view whenever a new error appears (test report item 7).
+  const scrollRef = useRef<ScrollView>(null);
+  useEffect(() => {
+    if (error || permissionDenied) scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }, [error, permissionDenied]);
   // Age in months, as the server and the bone age model expect it.
   const ageMonths = (parseInt(years || '0', 10) || 0) * 12 + (parseInt(months || '0', 10) || 0);
 
@@ -148,7 +154,7 @@ export default function NewScan() {
   };
 
   return (
-    <Screen edges={['top', 'bottom', 'left', 'right']}>
+    <Screen edges={['top', 'bottom', 'left', 'right']} scrollRef={scrollRef}>
       <Header title="New scan" subtitle="Wrist X-ray · AI-assisted analysis" onBack={busy ? undefined : () => router.back()} />
 
       {error ? <Banner kind="error" message={error} onDismiss={() => setError(null)} /> : null}
