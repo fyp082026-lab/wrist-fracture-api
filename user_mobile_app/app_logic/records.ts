@@ -198,3 +198,23 @@ export function summarize(items: ScanListItem[]): ScanStats {
     failed: items.filter((s) => s.status === 'failed').length,
   };
 }
+
+/** The History filter chips. 'review' holds completed scans whose image may not be a wrist X-ray. */
+export type HistoryFilter = 'all' | 'fracture' | 'clear' | 'review' | 'pending' | 'failed';
+
+/**
+ * Whether a scan belongs under a History filter chip. A flagged scan (possibly not a wrist X-ray)
+ * has no valid finding, so it is listed only under "Needs review", never under "Fracture
+ * suggested" or "No fracture" (test report item 2). Result goes to: the History screen.
+ */
+export function matchesHistoryFilter(s: ScanListItem, filter: HistoryFilter): boolean {
+  const flagged = s.status === 'completed' && xrayWarningFrom(s.result?.clinical_disclaimer) != null;
+  switch (filter) {
+    case 'fracture': return !flagged && s.result?.fracture_detected === true;
+    case 'clear': return !flagged && s.result?.fracture_detected === false;
+    case 'review': return flagged;
+    case 'pending': return s.status === 'uploaded' || s.status === 'analyzing';
+    case 'failed': return s.status === 'failed';
+    default: return true;
+  }
+}

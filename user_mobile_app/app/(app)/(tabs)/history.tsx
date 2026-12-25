@@ -10,16 +10,18 @@ import { COLORS, FONTS, RADIUS, SPACING } from '@/design_theme/theme';
 import { Banner, EmptyState, Header, Loading, Screen, TextField } from '@/ui_components/ui';
 import { ScanRow } from '@/ui_components/ScanRow';
 import { useScans } from '@/scan_data_hooks/useScans';
+import { matchesHistoryFilter, type HistoryFilter } from '@/app_logic/records';
 
 // The filter chips above the list.
-const FILTERS = [
+const FILTERS: { key: HistoryFilter; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'fracture', label: 'Fracture suggested' },
   { key: 'clear', label: 'No fracture' },
+  { key: 'review', label: 'Needs review' },
   { key: 'pending', label: 'In progress' },
   { key: 'failed', label: 'Failed' },
-] as const;
-type FilterKey = (typeof FILTERS)[number]['key'];
+];
+type FilterKey = HistoryFilter;
 
 export default function History() {
   const { items, error, refreshing, refresh } = useScans(200);
@@ -31,13 +33,7 @@ export default function History() {
     const q = query.trim().toLowerCase();
     return (items ?? []).filter((s) => {
       if (q && !(s.patient?.patient_code ?? '').toLowerCase().includes(q)) return false;
-      switch (filter) {
-        case 'fracture': return s.result?.fracture_detected === true;
-        case 'clear': return s.result?.fracture_detected === false;
-        case 'pending': return s.status === 'uploaded' || s.status === 'analyzing';
-        case 'failed': return s.status === 'failed';
-        default: return true;
-      }
+      return matchesHistoryFilter(s, filter);
     });
   }, [items, filter, query]);
 

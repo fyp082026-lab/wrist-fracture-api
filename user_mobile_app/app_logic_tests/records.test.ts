@@ -81,3 +81,34 @@ describe('effectiveStatus for old uploads', () => {
     expect(effectiveStatus('uploaded', false, 'not a date', now)).toBe('uploaded');
   });
 });
+
+// Test report item 2: a flagged scan has no valid finding, so it is listed only under "Needs review".
+import { matchesHistoryFilter } from '@/app_logic/records';
+const FLAG_TEXT =
+  'AI-assisted finding. Warning: this image may not be a wrist X-ray (the image is in colour (X-rays are greyscale)). Check the image before relying on this result.';
+const withResult = (fracture: boolean, disclaimer: string | null): ScanListItem => ({
+  ...scan('completed', fracture),
+  result: { fracture_detected: fracture, confidence: 0.8, bone_age_months: 120, clinical_disclaimer: disclaimer },
+});
+
+describe('matchesHistoryFilter', () => {
+  it('keeps flagged scans out of Fracture suggested and No fracture', () => {
+    for (const fracture of [true, false]) {
+      const s = withResult(fracture, FLAG_TEXT);
+      expect(matchesHistoryFilter(s, 'fracture')).toBe(false);
+      expect(matchesHistoryFilter(s, 'clear')).toBe(false);
+      expect(matchesHistoryFilter(s, 'review')).toBe(true);
+      expect(matchesHistoryFilter(s, 'all')).toBe(true);
+    }
+  });
+  it('files normal results by their finding', () => {
+    expect(matchesHistoryFilter(withResult(true, null), 'fracture')).toBe(true);
+    expect(matchesHistoryFilter(withResult(false, null), 'clear')).toBe(true);
+    expect(matchesHistoryFilter(withResult(false, null), 'review')).toBe(false);
+  });
+  it('files pending and failed scans by status', () => {
+    expect(matchesHistoryFilter(scan('analyzing'), 'pending')).toBe(true);
+    expect(matchesHistoryFilter(scan('failed'), 'failed')).toBe(true);
+    expect(matchesHistoryFilter(scan('failed'), 'clear')).toBe(false);
+  });
+});
