@@ -114,12 +114,18 @@ export function mapAuthError(error: unknown): string {
     return 'Sign-in was cancelled.';
   }
 
+  // Supabase refuses some addresses (e.g. example.com) with 'Email address "..." is invalid'.
+  if (message.includes('email address') && message.includes('invalid')) {
+    return 'This email address cannot be used. Please check it or use another address.';
+  }
+
   // PostgreSQL RLS 42501 (Permission Denied, not Session Expired!)
   if (err.code === '42501') {
     return 'Permission denied by database security policy. Please contact your system administrator.';
   }
 
-  return err.message || 'Authentication failed. Please try again.';
+  // Anything not recognised above: a plain message, never Supabase's raw text (test report polish list).
+  return 'Something went wrong. Please try again.';
 }
 
 /** What evaluatePasswordStrength() returns: a score, a label and which rules are met. */

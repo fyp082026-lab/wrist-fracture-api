@@ -4,7 +4,7 @@
  * FLOW: email -> useAuth().sendPasswordReset() (AuthContext -> Supabase emails a
  * link) -> the link opens app/reset-password.tsx, where the new password is set.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AuthShell } from '@/ui_components/AuthShell';
 import { Banner, Button, TextField } from '@/ui_components/ui';
@@ -17,6 +17,14 @@ export default function ForgotPassword() {
   const [email, setEmail] = useState(params.email ?? '');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [sentAt, setSentAt] = useState<string | null>(null);
+  const [cooldown, setCooldown] = useState(0);
+  // Count down the 60 s wait between emails, so "Send again" can't be tapped repeatedly.
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
   const [error, setError] = useState<string | null>(null);
 
   // Request the reset email; show a confirmation or the error.
@@ -25,14 +33,18 @@ export default function ForgotPassword() {
     setError(null);
     const res = await sendPasswordReset(email);
     setBusy(false);
-    if (res.ok) setSent(true);
+    if (res.ok) {
+      setSent(true);
+      setSentAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      setCooldown(60);
+    }
     else setError(res.error);
   };
 
   return (
     <AuthShell title="Reset your password" subtitle="We'll email you a secure reset link">
       {sent ? (
-        <Banner kind="success" message="If an account exists for that email, a reset link is on its way. Open it on this phone." />
+        <Banner kind="success" message={`If an account exists for that email, a reset link is on its way (sent ${sentAt ?? 'just now'}). Open it on this phone.`} />
       ) : null}
       {error ? <Banner kind="error" message={error} onDismiss={() => setError(null)} /> : null}
       <TextField
@@ -47,7 +59,13 @@ export default function ForgotPassword() {
         onChangeText={setEmail}
         onSubmitEditing={submit}
       />
-      <Button title={sent ? 'Send again' : 'Send reset link'} onPress={submit} loading={busy} style={{ marginBottom: 12 }} />
+      <Button
+        title={cooldown > 0 ? `Send again in ${cooldown}s` : sent ? 'Send again' : 'Send reset link'}
+        onPress={submit}
+        loading={busy}
+        disabled={cooldown > 0}
+        style={{ marginBottom: 12 }}
+      />
       <Button title="Back to sign in" variant="ghost" onPress={() => router.replace('/sign-in')} />
     </AuthShell>
   );

@@ -122,3 +122,13 @@ describe('fullNameProblem', () => {
     expect(fullNameProblem('  Jane Smith ')).toBeNull();
   });
 });
+
+// Test report polish list: Supabase's raw error text is never shown.
+describe('mapAuthError fallbacks', () => {
+  it('turns the invalid-address error into a plain message', () => {
+    expect(mapAuthError({ message: 'Email address "test@example.com" is invalid' })).toMatch(/cannot be used/);
+  });
+  it('never shows an unknown raw message', () => {
+    expect(mapAuthError({ message: 'pq: something internal' })).toBe('Something went wrong. Please try again.');
+  });
+});

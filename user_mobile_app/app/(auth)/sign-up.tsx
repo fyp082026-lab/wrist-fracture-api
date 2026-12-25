@@ -21,6 +21,7 @@ export default function SignUp() {
   const [organisation, setOrganisation] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,6 +32,10 @@ export default function SignUp() {
   // Create the account; show the error, or move on to the "check your inbox" screen.
   const submit = async () => {
     if (busy) return;
+    if (password !== confirm) {
+      setError('The two passwords do not match.');
+      return;
+    }
     setBusy(true);
     setError(null);
     const res = await signUp({ email, password, fullName, organisation });
@@ -77,6 +82,16 @@ export default function SignUp() {
           <View style={{ width: `${(strength.score / 4) * 100}%`, height: '100%', backgroundColor: meterColor }} />
         </View>
       ) : null}
+      <TextField
+        label="Confirm password"
+        icon="lock-closed-outline"
+        placeholder="Type the password again"
+        password
+        autoComplete="new-password"
+        textContentType="newPassword"
+        value={confirm}
+        onChangeText={setConfirm}
+      />
       <Button title="Create account" onPress={submit} loading={busy} />
     </AuthShell>
   );
