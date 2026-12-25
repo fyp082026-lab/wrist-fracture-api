@@ -9,8 +9,8 @@
  *       Errors come back as AnalysisServiceError and are shown in the banner.
  */
 import { useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Alert, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Stack, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -73,6 +73,39 @@ export default function NewScan() {
   }, [error, permissionDenied]);
   // Age in months, as the server and the bone age model expect it.
   const ageMonths = (parseInt(years || '0', 10) || 0) * 12 + (parseInt(months || '0', 10) || 0);
+
+  // Back while uploading or analysing asks first and really cancels (test report item 8). If the
+  // screen closes anyway, the request is cancelled so the result screen never opens on its own;
+  // the server still finishes and saves the result, which then appears in History.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      abort.current?.abort();
+    };
+  }, []);
+  useEffect(() => {
+    if (!busy) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      const text = stage === 'uploading'
+        ? 'The X-ray is still uploading. If you leave now, the upload is cancelled and nothing is analysed.'
+        : 'The AI is still analysing. If you leave now, the result will appear in History when it is ready.';
+      Alert.alert('Cancel analysis?', text, [
+        { text: 'Keep waiting', style: 'cancel' },
+        {
+          text: 'Leave',
+          style: 'destructive',
+          onPress: () => {
+            abort.current?.abort();
+            router.back();
+          },
+        },
+      ]);
+      return true;
+    });
+    return () => sub.remove();
+  }, [busy, stage, router]);
 
   // Opens the camera or gallery, checks the chosen image, and stores its local
   // address in `imageUri` (previewed below, uploaded later by analyze()).
@@ -137,6 +170,7 @@ export default function NewScan() {
         onProgress: (s) => setStage(s),
         signal: abort.current.signal,
       });
+      if (!mounted.current || abort.current?.signal.aborted) return;
       router.replace({ pathname: '/scan/[id]', params: { id: result.scan_id } });
     } catch (e) {
       setStage('idle');
@@ -155,6 +189,7 @@ export default function NewScan() {
 
   return (
     <Screen edges={['top', 'bottom', 'left', 'right']} scrollRef={scrollRef}>
+      <Stack.Screen options={{ gestureEnabled: !busy }} />
       <Header title="New scan" subtitle="Wrist X-ray · AI-assisted analysis" onBack={busy ? undefined : () => router.back()} />
 
       {error ? <Banner kind="error" message={error} onDismiss={() => setError(null)} /> : null}
