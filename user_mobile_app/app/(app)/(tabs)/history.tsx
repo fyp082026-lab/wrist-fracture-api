@@ -41,7 +41,7 @@ export default function History() {
     <Screen onRefresh={refresh} refreshing={refreshing}>
       <Header title="History" subtitle={items ? `${items.length} scan${items.length === 1 ? '' : 's'}` : undefined} />
       <TextField label="Search" icon="search-outline" placeholder="Patient code" value={query} onChangeText={setQuery} autoCapitalize="characters" />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterBar} contentContainerStyle={styles.filters}>
         {FILTERS.map((f) => (
           <Pressable
             key={f.key}
@@ -64,7 +64,10 @@ export default function History() {
 }
 
 const styles = StyleSheet.create({
-  filters: { gap: SPACING.sm, paddingBottom: SPACING.base },
+  // A horizontal ScrollView grows to fill the page by default, which stretched the chips into tall
+  // ovals (test report item 10). flexGrow 0 keeps the bar as tall as its chips.
+  filterBar: { flexGrow: 0, flexShrink: 0 },
+  filters: { gap: SPACING.sm, paddingBottom: SPACING.base, alignItems: 'center' },
   filter: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: RADIUS.full, borderWidth: 1, borderColor: COLORS.surfaceBorderHigh, backgroundColor: COLORS.surfaceLow, minHeight: 36, justifyContent: 'center' },
   filterOn: { borderColor: COLORS.primaryBright, backgroundColor: COLORS.primaryMutedBg },
   filterText: { fontFamily: FONTS.medium, fontSize: 13, color: COLORS.textSecondary },
