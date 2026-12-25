@@ -4,14 +4,15 @@
  * FLOW: useAuth() -> who is signed in (name, email, organisation);
  * useScans(50) -> the user's scans (app_logic/records.ts listScans) ->
  * summarize() -> the three counters; the 5 newest scans are listed with <ScanRow />.
- * "Start new scan" opens the scan form (scan/new.tsx).
+ * "Start new scan" opens the scan form (scan/new.tsx); the avatar opens Profile.
  */
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, FONTS, RADIUS, SPACING, TABULAR_NUMBERS } from '@/design_theme/theme';
-import { Banner, Button, Card, Chip, EmptyState, Header, Loading, Screen, styles as ui } from '@/ui_components/ui';
+import { Banner, Button, Card, EmptyState, Loading, Screen, styles as ui } from '@/ui_components/ui';
 import { ScanRow } from '@/ui_components/ScanRow';
+import { BrandMark } from '@/ui_components/BrandMark';
 import { useAuth } from '@/auth_session/AuthContext';
 import { useScans } from '@/scan_data_hooks/useScans';
 import { summarize } from '@/app_logic/records';
@@ -27,43 +28,50 @@ export default function Home() {
   const stats = items ? summarize(items) : null;
 
   return (
-    <Screen onRefresh={refresh} refreshing={refreshing}>
-      <Header title="Welcome" subtitle={name || user?.email} />
-
-      <Card style={styles.identity}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{initialsFromName(name || user?.email || '')}</Text>
-        </View>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={ui.h2} numberOfLines={1}>{name || 'Add your name'}</Text>
-          <Text style={ui.subtitle} numberOfLines={1}>{user?.email}</Text>
+    <Screen onRefresh={refresh} refreshing={refreshing} tabs>
+      <View style={styles.greeting}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.welcome}>Welcome</Text>
+          <Text style={styles.name} numberOfLines={1} accessibilityRole="header">{name || user?.email || 'Add your name'}</Text>
           <Text style={ui.subtitle} numberOfLines={1}>{profile?.organisation || 'Organisation not set'}</Text>
         </View>
-        <Chip label="User" icon="person" tone="info" />
-      </Card>
+        <Pressable
+          onPress={() => router.push('/profile')}
+          style={styles.avatar}
+          accessibilityRole="button"
+          accessibilityLabel="Open profile">
+          <Text style={styles.avatarText}>{initialsFromName(name || user?.email || '')}</Text>
+        </Pressable>
+      </View>
 
       <Card style={styles.hero}>
-        <Text style={ui.h2}>New X-ray analysis</Text>
-        <Text style={[ui.body, { marginBottom: SPACING.base }]}>
-          Upload a pediatric wrist X-ray for AI-assisted fracture detection and bone age estimation.
-        </Text>
-        <Button title="Start new scan" icon="add-circle-outline" onPress={() => router.push('/scan/new')} />
+        <View style={{ flex: 1, gap: SPACING.sm }}>
+          <Text style={styles.heroTitle}>New X-ray analysis</Text>
+          <Text style={styles.heroBody}>
+            Upload a pediatric wrist X-ray for AI-assisted fracture detection and bone age estimation.
+          </Text>
+          <Button title="Start new scan" size="small" onPress={() => router.push('/scan/new')} style={{ marginTop: SPACING.xs }} />
+        </View>
+        <BrandMark size={104} />
       </Card>
 
       {error ? <Banner kind="error" message={error} /> : null}
 
       {stats ? (
         <View style={styles.stats}>
-          <Stat label="Scans" value={stats.total} icon="layers-outline" />
-          <Stat label="Fractures suggested" value={stats.fractures} icon="alert-circle-outline" />
-          <Stat label="In progress" value={stats.pending} icon="sync-outline" />
+          <Stat label="Scans" value={stats.total} icon="scan-outline" />
+          <Stat label="Fractures suggested" value={stats.fractures} icon="bandage-outline" />
+          <Stat label="In progress" value={stats.pending} icon="hourglass-outline" />
         </View>
       ) : null}
 
       <View style={styles.sectionHead}>
-        <Text style={ui.h2}>Recent scans</Text>
+        <Text style={styles.sectionTitle}>Recent scans</Text>
         {items && items.length > 0 ? (
-          <Text style={ui.link} onPress={() => router.push('/history')} accessibilityRole="link">See all</Text>
+          <Pressable onPress={() => router.push('/history')} hitSlop={8} accessibilityRole="link" accessibilityLabel="See all scans" style={styles.seeAll}>
+            <Text style={ui.footerLead}>See all</Text>
+            <Ionicons name="arrow-forward" size={16} color={COLORS.textPrimary} />
+          </Pressable>
         ) : null}
       </View>
 
@@ -76,28 +84,37 @@ export default function Home() {
   );
 }
 
-/** One counter tile on the Home screen. */
+/** One counter tile on the Home screen: icon in a rounded square, the number and its label. */
 function Stat({ label, value, icon }: { label: string; value: number; icon: keyof typeof Ionicons.glyphMap }) {
   return (
-    <View style={styles.stat}>
-      <Ionicons name={icon} size={18} color={COLORS.primaryBright} />
+    <View style={styles.stat} accessible accessibilityLabel={`${value} ${label}`}>
+      <View style={styles.statIcon}>
+        <Ionicons name={icon} size={20} color={COLORS.textPrimary} />
+      </View>
       <Text style={[styles.statValue, TABULAR_NUMBERS]}>{value}</Text>
-      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={styles.statLabel} numberOfLines={2}>{label}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  identity: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, marginBottom: SPACING.base },
+  greeting: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, paddingTop: SPACING.lg, marginBottom: SPACING.lg },
+  welcome: { fontFamily: FONTS.regular, fontSize: 14, color: COLORS.textSecondary },
+  name: { fontFamily: FONTS.bold, fontSize: 26, color: COLORS.textPrimary, letterSpacing: -0.3, marginVertical: 2 },
   avatar: {
-    width: 52, height: 52, borderRadius: 26, backgroundColor: COLORS.primaryMutedBg,
-    borderWidth: 1, borderColor: COLORS.primaryMutedBorder, alignItems: 'center', justifyContent: 'center',
+    width: 56, height: 56, borderRadius: 28, backgroundColor: COLORS.surfaceLow, borderWidth: 1, borderColor: COLORS.surfaceBorderHigh,
+    alignItems: 'center', justifyContent: 'center',
   },
-  avatarText: { fontFamily: FONTS.bold, fontSize: 18, color: COLORS.primaryBright },
-  hero: { marginBottom: SPACING.base, borderColor: COLORS.primaryMutedBorder },
-  stats: { flexDirection: 'row', gap: SPACING.sm, marginBottom: SPACING.lg },
+  avatarText: { fontFamily: FONTS.bold, fontSize: 18, color: COLORS.textPrimary },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, marginBottom: SPACING.base },
+  heroTitle: { fontFamily: FONTS.bold, fontSize: 24, lineHeight: 30, color: COLORS.textPrimary, letterSpacing: -0.3 },
+  heroBody: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19, color: COLORS.textPrimary },
+  stats: { flexDirection: 'row', gap: SPACING.sm, marginBottom: SPACING.xl },
   stat: { flex: 1, backgroundColor: COLORS.surfaceLow, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.surfaceBorder, padding: SPACING.md, gap: 4 },
-  statValue: { fontFamily: FONTS.bold, fontSize: 22, color: COLORS.textPrimary },
-  statLabel: { fontFamily: FONTS.medium, fontSize: 11, color: COLORS.textSecondary },
+  statIcon: { width: 40, height: 40, borderRadius: RADIUS.md, backgroundColor: COLORS.surfaceHighest, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  statValue: { fontFamily: FONTS.bold, fontSize: 26, color: COLORS.textPrimary },
+  statLabel: { fontFamily: FONTS.medium, fontSize: 11, color: COLORS.textPrimary },
   sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: SPACING.md },
+  sectionTitle: { fontFamily: FONTS.semibold, fontSize: 17, color: COLORS.textPrimary },
+  seeAll: { flexDirection: 'row', alignItems: 'center', gap: 4 },
 });

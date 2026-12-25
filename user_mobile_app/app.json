@@ -7,7 +7,7 @@
     "icon": "./assets/images/icon.png",
     "scheme": "pediafracture",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#061426",
+    "backgroundColor": "#010C1A",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.pediafracture.app"
@@ -42,9 +42,10 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-icon.png",
+          "image": "./assets/images/splash-art.png",
+          "imageWidth": 220,
           "resizeMode": "contain",
-          "backgroundColor": "#061426"
+          "backgroundColor": "#010C1A"
         }
       ],
       "expo-asset",

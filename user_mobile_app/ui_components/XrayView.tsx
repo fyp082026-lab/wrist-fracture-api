@@ -50,13 +50,13 @@ export function XrayView({ uri, detections = [] }: { uri: string | null; detecti
 }
 
 const styles = StyleSheet.create({
-  frame: { width: '100%', borderRadius: RADIUS.xl, overflow: 'hidden', backgroundColor: '#000' },
+  frame: { width: '100%', borderRadius: RADIUS.lg, overflow: 'hidden', backgroundColor: COLORS.imageWell },
   placeholder: { aspectRatio: 4 / 3, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: COLORS.surfaceLowest },
   placeholderText: { fontFamily: FONTS.medium, color: COLORS.textMuted, fontSize: 13 },
-  box: { position: 'absolute', borderWidth: 2, borderColor: COLORS.status.fracture.primary, borderRadius: 4 },
+  box: { position: 'absolute', borderWidth: 2.5, borderColor: COLORS.status.fracture.primary, borderRadius: 6, backgroundColor: 'rgba(255, 138, 128, 0.10)' },
   boxLabel: {
     // Fixed width: a label sized by its box would wrap to one character per line on small boxes.
-    position: 'absolute', left: -2, width: 40, textAlign: 'center', backgroundColor: COLORS.status.fracture.primary, color: '#fff',
+    position: 'absolute', left: -2, width: 40, textAlign: 'center', backgroundColor: COLORS.status.fracture.primary, color: COLORS.backgroundTop,
     fontFamily: FONTS.semibold, fontSize: 11, borderRadius: 4, overflow: 'hidden',
   },
   labelAbove: { top: -20 },

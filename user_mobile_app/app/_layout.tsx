@@ -4,7 +4,7 @@
  *
  * FLOW: load fonts -> <AuthProvider> (auth_session/AuthContext.tsx) supplies the
  * sign-in state -> <AuthGate /> reads it and sends the user to the right group:
- *   (auth)/  sign-in, sign-up, verify-email, forgot-password   (signed out)
+ *   (auth)/  welcome, sign-in, sign-up, verify-email, forgot-password   (signed out)
  *   (app)/   home, history, profile, scan/new, scan/[id]       (signed in as user)
  */
 import { useEffect } from 'react';
@@ -27,7 +27,7 @@ SplashScreen.preventAutoHideAsync();
 // Navigation colours, taken from design_theme/theme.ts.
 const theme = {
   ...DarkTheme,
-  colors: { ...DarkTheme.colors, background: COLORS.background, card: COLORS.surfaceLow, text: COLORS.textPrimary, border: COLORS.surfaceBorder, primary: COLORS.primaryBright },
+  colors: { ...DarkTheme.colors, background: COLORS.background, card: COLORS.tabBar, text: COLORS.textPrimary, border: COLORS.surfaceBorder, primary: COLORS.primaryBright },
 };
 
 /**
@@ -55,7 +55,8 @@ function AuthGate() {
     }
     // Signed in but the role is still being checked: stay where we are.
     if (session && !role) return;
-    if (!session && top !== '(auth)') router.replace('/sign-in');
+    // A cold start (the start route has no segment) opens Welcome; signing out opens Sign in.
+    if (!session && top !== '(auth)') router.replace(top ? '/sign-in' : '/welcome');
     else if (session && top === '(auth)') router.replace('/');
   }, [session, role, initializing, recovering, segments, router]);
 
