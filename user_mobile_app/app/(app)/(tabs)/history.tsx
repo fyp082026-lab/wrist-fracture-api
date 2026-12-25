@@ -39,7 +39,7 @@ export default function History() {
 
   return (
     <Screen onRefresh={refresh} refreshing={refreshing}>
-      <Header title="History" subtitle={items ? `${items.length} scan${items.length === 1 ? '' : 's'}` : undefined} />
+      <Header title="History" subtitle={items ? (filter === 'all' && !query.trim() ? `${items.length} scan${items.length === 1 ? '' : 's'}` : `${shown.length} of ${items.length} scans`) : undefined} />
       <TextField label="Search" icon="search-outline" placeholder="Patient code" value={query} onChangeText={setQuery} autoCapitalize="characters" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterBar} contentContainerStyle={styles.filters}>
         {FILTERS.map((f) => (
@@ -48,6 +48,7 @@ export default function History() {
             onPress={() => setFilter(f.key)}
             style={[styles.filter, filter === f.key && styles.filterOn]}
             accessibilityRole="button"
+            accessibilityLabel={f.label}
             accessibilityState={{ selected: filter === f.key }}>
             <Text style={[styles.filterText, filter === f.key && { color: COLORS.primaryBright }]}>{f.label}</Text>
           </Pressable>

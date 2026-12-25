@@ -231,13 +231,13 @@ export default function NewScan() {
         <Text style={[ui.h2, { marginBottom: SPACING.md }]}>2 · Patient</Text>
         <View style={styles.pickRow}>
           <View style={{ flex: 1 }}>
-            <TextField label="Age: years" placeholder="0" keyboardType="number-pad" maxLength={2} value={years} onChangeText={(t) => setYears(t.replace(/\D/g, ''))} editable={!busy} />
+            <TextField label="Age (years)" placeholder="e.g. 8" keyboardType="number-pad" maxLength={2} value={years} onChangeText={(t) => setYears(t.replace(/\D/g, ''))} editable={!busy} />
           </View>
           <View style={{ flex: 1 }}>
-            <TextField label="Months" placeholder="0" keyboardType="number-pad" maxLength={2} value={months} onChangeText={(t) => setMonths(t.replace(/\D/g, ''))} editable={!busy} />
+            <TextField label="Months" placeholder="e.g. 6" keyboardType="number-pad" maxLength={2} value={months} onChangeText={(t) => setMonths(t.replace(/\D/g, ''))} editable={!busy} />
           </View>
         </View>
-        <Text style={ui.label}>gender</Text>
+        <Text style={ui.label}>Gender</Text>
         <View style={styles.pickRow}>
           {(['M', 'F'] as PatientGender[]).map((s) => (
             <Pressable
@@ -246,6 +246,7 @@ export default function NewScan() {
               onPress={() => setGender(s)}
               style={[styles.segment, gender === s && styles.segmentOn]}
               accessibilityRole="radio"
+              accessibilityLabel={s === 'M' ? 'Male' : 'Female'}
               accessibilityState={{ checked: gender === s }}>
               <Ionicons name={gender === s ? 'radio-button-on' : 'radio-button-off'} size={18} color={gender === s ? COLORS.primaryBright : COLORS.textMuted} />
               <Text style={[styles.segmentText, gender === s && { color: COLORS.textPrimary }]}>{s === 'M' ? 'Male' : 'Female'}</Text>
@@ -309,7 +310,7 @@ export default function NewScan() {
 /** One of the two large "Take photo" / "Choose from gallery" buttons. */
 function PickTile({ icon, label, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.tile, pressed && { backgroundColor: COLORS.surface }]} accessibilityRole="button">
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.tile, pressed && { backgroundColor: COLORS.surface }]} accessibilityRole="button" accessibilityLabel={label}>
       <Ionicons name={icon} size={28} color={COLORS.primaryBright} />
       <Text style={styles.tileText}>{label}</Text>
     </Pressable>

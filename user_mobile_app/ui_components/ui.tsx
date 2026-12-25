@@ -116,7 +116,10 @@ export function Button({
       onPress={onPress}
       disabled={inactive}
       accessibilityRole="button"
-      accessibilityState={{ disabled: Boolean(inactive), busy: Boolean(loading) }}
+      // An explicit label stops TalkBack from reading the icon glyph first (", Home"), and busy is
+      // sent only while loading so it never sticks (test report polish list).
+      accessibilityLabel={title}
+      accessibilityState={loading ? { disabled: true, busy: true } : { disabled: Boolean(inactive) }}
       style={({ pressed }) => [
         styles.btn,
         variant === 'primary' && styles.btnPrimary,

@@ -12,6 +12,7 @@ import { Banner, Button, Card, Header, Screen, TextField, styles as ui } from '@
 import { useAuth } from '@/auth_session/AuthContext';
 import { initialsFromName } from '@/app_logic/format';
 import { deleteAccount } from '@/app_logic/deletion';
+import Constants from 'expo-constants';
 
 /** Keyed on the stored values so the form re-initialises when the profile loads. */
 export default function Profile() {
@@ -109,6 +110,9 @@ function ProfileView({ banner, setBanner }: { banner: { kind: 'success' | 'error
 
       <Button title="Sign out" variant="danger" icon="log-out-outline" onPress={confirmSignOut} />
       <Button title="Delete account" variant="ghost" icon="trash-outline" onPress={confirmDeleteAccount} loading={deleting} style={{ marginTop: SPACING.base }} />
+      <Text style={[ui.hint, { textAlign: 'center', marginTop: SPACING.lg }]}>
+        PediaFracture AI {Constants.expoConfig?.version ?? ''}
+      </Text>
     </Screen>
   );
 }

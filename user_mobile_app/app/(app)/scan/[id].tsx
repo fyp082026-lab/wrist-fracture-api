@@ -127,7 +127,7 @@ export default function ScanResult() {
                 {xrayWarning ? (
                   <>
                     <Banner kind="warning" message={`Check this image. ${xrayWarning}`} />
-                    <Chip label="Check this image" icon="help-circle-outline" tone="neutral" />
+                    <Chip label="Check this image" icon="alert-circle-outline" tone="neutral" />
                     <Text style={ui.body}>{UNRELIABLE_RESULT_TEXT}</Text>
                   </>
                 ) : (
