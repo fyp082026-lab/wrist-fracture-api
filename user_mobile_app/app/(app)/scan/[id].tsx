@@ -30,6 +30,8 @@ import {
 import { formatFullScanDate } from '@/app_logic/format';
 import { getScanRecord, type ScanRecord } from '@/app_logic/records';
 import { deleteScan } from '@/app_logic/deletion';
+import { canMakeReport } from '@/app_logic/report';
+import { shareScanReport } from '@/app_logic/reportExport';
 
 const POLL_MS = 5000;
 
@@ -65,6 +67,22 @@ export default function ScanResult() {
   );
 
   const [deleting, setDeleting] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+
+  // One tap: makes the PDF report of this result and opens the share sheet (save to Files, send...).
+  const saveReport = async () => {
+    if (!record) return;
+    setReporting(true);
+    setReportError(null);
+    try {
+      await shareScanReport(record);
+    } catch (e) {
+      setReportError((e as Error).message);
+    } finally {
+      setReporting(false);
+    }
+  };
 
   // Deletes this scan (image, result and record) after asking, then goes to History.
   const doDelete = async () => {
@@ -229,6 +247,18 @@ export default function ScanResult() {
       <View style={{ marginTop: SPACING.base }}>
         <Banner kind="warning" message={r?.clinical_disclaimer || DEFAULT_CLINICAL_DISCLAIMER} />
       </View>
+
+      {reportError ? <Banner kind="error" message={reportError} onDismiss={() => setReportError(null)} /> : null}
+      {canMakeReport(record) ? (
+        <Button
+          title={reporting ? 'Making the PDF…' : 'Save PDF report'}
+          variant="secondary"
+          icon="document-text-outline"
+          onPress={saveReport}
+          loading={reporting}
+          style={{ marginBottom: SPACING.md }}
+        />
+      ) : null}
 
       <View style={styles.actions}>
         <Button title="Back to home" variant="secondary" icon="home-outline" onPress={() => router.replace('/home')} style={{ flex: 1, paddingHorizontal: SPACING.md }} />
