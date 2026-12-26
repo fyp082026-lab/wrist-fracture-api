@@ -27,22 +27,44 @@ TABLES = {
         {"scan_id": "s4", "fracture_detected": True, "confidence": 0.5, "bone_age_months": None,
          "detections": [{"label": "Fracture", "confidence": 0.5, "box_normalized": [0.3, 0.3, 0.4, 0.4]}]},
     ],
+    "scan_feedback": [],
 }
 
 
 class Query:
-    def __init__(self, rows):
-        self.rows, self.count = list(rows), None
+    def __init__(self, rows, table=None):
+        self.rows, self.count, self.table, self.negate, self.action = list(rows), None, table, False, None
 
     def select(self, *_a, **_k):
+        return self
+
+    @property
+    def not_(self):
+        self.negate = True
         return self
 
     def eq(self, col, val):
         self.rows = [r for r in self.rows if r.get(col) == val]
         return self
 
+    def neq(self, col, val):
+        self.rows = [r for r in self.rows if r.get(col) != val]
+        return self
+
     def in_(self, col, vals):
-        self.rows = [r for r in self.rows if r.get(col) in vals]
+        keep = not self.negate
+        self.negate = False
+        self.rows = [r for r in self.rows if (r.get(col) in vals) == keep]
+        return self
+
+    def upsert(self, row, on_conflict=None):
+        table = TABLES[self.table]
+        table[:] = [r for r in table if r.get(on_conflict) != row[on_conflict]] + [dict(row)]
+        self.rows = [row]
+        return self
+
+    def delete(self):
+        self.action = "delete"
         return self
 
     def order(self, col, desc=False):
@@ -59,6 +81,9 @@ class Query:
         return self
 
     def execute(self):
+        if self.action == "delete":
+            gone = {id(r) for r in self.rows}
+            TABLES[self.table][:] = [r for r in TABLES[self.table] if id(r) not in gone]
         return SimpleNamespace(data=self.rows, count=self.count)
 
 
@@ -80,7 +105,7 @@ class FakeSupabase:
             create_signed_url=lambda path, _s: {"signedURL": f"https://signed/{path}"}))
 
     def table(self, name):
-        return Query(TABLES[name])
+        return Query(TABLES[name], name)
 
 
 TOKENS = {"admin-token": user(ADMIN, "boss@x.org"), "user-token": user(U1, "one@x.org")}
@@ -104,6 +129,7 @@ def get_role(user_id):
 
 @pytest.fixture
 def client():
+    TABLES["scan_feedback"].clear()
     app = FastAPI()
     app.include_router(build_admin_router(FakeSupabase(), verify_token, get_role))
     return TestClient(app)
@@ -256,3 +282,81 @@ def test_fusion_stats_do_not_count_fracture_or_bone_age_scans(client):
     s = client.get("/admin/api/models/fusion/stats", headers=ADMIN_H).json()
     assert (s["scans"], s["completed"], s["fracture_suggested"], s["fracture_types"]) == (0, 0, 0, {})
     assert s["mean_confidence"] is None
+
+
+# ---------------------------------------------------------------- admin feedback (migration 012)
+
+def test_feedback_is_saved_with_the_ai_answer_and_shown_in_the_drawer(client):
+    r = client.post("/admin/api/scans/s1/feedback", headers=ADMIN_H, json={"verdict": "wrong_place", "note": "  real break is lower  "})
+    assert r.status_code == 200
+    saved = TABLES["scan_feedback"][0]
+    assert saved["verdict"] == "wrong_place" and saved["note"] == "real break is lower"
+    assert saved["ai_fracture_detected"] is True and saved["ai_confidence"] == 0.9
+    assert saved["reviewed_by"] == ADMIN
+    d = client.get("/admin/api/scans/s1", headers=ADMIN_H).json()
+    assert d["feedback"]["verdict"] == "wrong_place" and d["feedback"]["reviewed_by_email"] == "boss@x.org"
+    # A second review replaces the first (one row per scan).
+    client.post("/admin/api/scans/s1/feedback", headers=ADMIN_H, json={"verdict": "correct"})
+    assert len(TABLES["scan_feedback"]) == 1 and TABLES["scan_feedback"][0]["verdict"] == "correct"
+
+
+def test_feedback_must_fit_what_the_ai_said(client):
+    # s1: the AI suggested a fracture, so "missed" makes no sense.
+    assert client.post("/admin/api/scans/s1/feedback", headers=ADMIN_H, json={"verdict": "missed"}).status_code == 422
+    # s3 ran bone age only: nothing to review.
+    assert client.post("/admin/api/scans/s3/feedback", headers=ADMIN_H, json={"verdict": "correct"}).status_code == 409
+    # s2 failed: no result.
+    assert client.post("/admin/api/scans/s2/feedback", headers=ADMIN_H, json={"verdict": "correct"}).status_code == 409
+    assert client.post("/admin/api/scans/nope/feedback", headers=ADMIN_H, json={"verdict": "correct"}).status_code == 404
+    assert client.post("/admin/api/scans/s1/feedback", headers=ADMIN_H, json={"verdict": "maybe"}).status_code == 422
+    assert client.post("/admin/api/scans/s1/feedback", headers=ADMIN_H, json={"verdict": "correct", "note": "x" * 501}).status_code == 422
+    assert TABLES["scan_feedback"] == []
+
+
+def test_type_answer_is_kept_only_when_the_ai_named_a_type(client):
+    # s1 has no fracture type, so type_correct is dropped.
+    client.post("/admin/api/scans/s1/feedback", headers=ADMIN_H, json={"verdict": "correct", "type_correct": True})
+    assert TABLES["scan_feedback"][0]["type_correct"] is None
+    TABLES["analysis_results"][0]["fracture_type"] = "physeal"
+    try:
+        client.post("/admin/api/scans/s1/feedback", headers=ADMIN_H, json={"verdict": "correct", "type_correct": False})
+        assert TABLES["scan_feedback"][0]["type_correct"] is False
+        assert TABLES["scan_feedback"][0]["ai_fracture_type"] == "physeal"
+        # A false alarm has no type to judge.
+        client.post("/admin/api/scans/s1/feedback", headers=ADMIN_H, json={"verdict": "false_alarm", "type_correct": True})
+        assert TABLES["scan_feedback"][0]["type_correct"] is None
+    finally:
+        TABLES["analysis_results"][0].pop("fracture_type", None)
+
+
+def test_only_admins_can_review_and_clear(client):
+    assert client.post("/admin/api/scans/s1/feedback", headers=USER_H, json={"verdict": "correct"}).status_code == 403
+    assert client.post("/admin/api/scans/s1/feedback", json={"verdict": "correct"}).status_code == 401
+    client.post("/admin/api/scans/s1/feedback", headers=ADMIN_H, json={"verdict": "correct"})
+    assert client.delete("/admin/api/scans/s1/feedback", headers=USER_H).status_code == 403
+    assert client.delete("/admin/api/scans/s1/feedback", headers=ADMIN_H).status_code == 200
+    assert TABLES["scan_feedback"] == []
+    assert client.get("/admin/api/scans/s1", headers=ADMIN_H).json()["feedback"] is None
+
+
+def test_review_counts_on_the_model_page(client):
+    client.post("/admin/api/scans/s1/feedback", headers=ADMIN_H, json={"verdict": "correct"})       # 90%: higher band
+    client.post("/admin/api/scans/s4/feedback", headers=ADMIN_H, json={"verdict": "false_alarm"})   # 50%: lower band
+    rv = client.get("/admin/api/models/fracture/stats", headers=ADMIN_H).json()["review"]
+    assert rv["reviewed"] == 2 and rv["reviewable"] == 2
+    assert rv["correct"] == 1 and rv["false_alarm"] == 1 and rv["missed"] == 0
+    assert rv["agreement"] == 0.5
+    assert rv["bands"]["higher"] == {"reviewed": 1, "correct": 1}
+    assert rv["bands"]["lower"] == {"reviewed": 1, "correct": 0}
+    assert "review" not in client.get("/admin/api/models/bone_age/stats", headers=ADMIN_H).json()
+
+
+def test_scans_can_be_filtered_by_review(client):
+    client.post("/admin/api/scans/s4/feedback", headers=ADMIN_H, json={"verdict": "false_alarm"})
+    ids = lambda q: [s["id"] for s in client.get(f"/admin/api/scans?review={q}", headers=ADMIN_H).json()["scans"]]
+    assert ids("reviewed") == ["s4"] and ids("wrong") == ["s4"]
+    # Unreviewed: finished scans with a fracture finding only (s3 is bone age, s2 failed).
+    assert ids("unreviewed") == ["s1"]
+    rows = {s["id"]: s for s in client.get("/admin/api/scans", headers=ADMIN_H).json()["scans"]}
+    assert rows["s4"]["review_verdict"] == "false_alarm" and rows["s1"]["review_verdict"] is None
+    assert client.get("/admin/api/scans?review=bad", headers=ADMIN_H).status_code == 400

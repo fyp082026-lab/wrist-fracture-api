@@ -2,7 +2,7 @@
  * Small coloured labels ("pills") reused by the Scans table and the scan drawer.
  * They only turn values already loaded from the server into readable badges.
  */
-import type { ScanStatus } from '../api';
+import { VERDICT_LABEL, type ScanStatus, type Verdict } from '../api';
 
 // Colour, icon and text for each scan status. Colours match the app's status chips:
 // completed green, in progress (uploaded / analyzing) amber, failed neutral grey,
@@ -58,6 +58,18 @@ export function FindingPill({
   return (
     <span className="pill pill-bad">
       <span aria-hidden>▲</span>Fracture suggested
+    </span>
+  );
+}
+
+/** Badge for an admin's review of the fracture finding: green for right, amber for each kind of
+ * mistake (red stays for "fracture suggested"). Used by Scans.tsx and ScanDrawer.tsx. */
+export function ReviewPill({ verdict }: { verdict: Verdict }) {
+  const right = verdict === 'correct';
+  return (
+    <span className={`pill ${right ? 'pill-good' : 'pill-warn'}`}>
+      <span aria-hidden>{right ? '✓' : '✕'}</span>
+      {VERDICT_LABEL[verdict]}
     </span>
   );
 }
