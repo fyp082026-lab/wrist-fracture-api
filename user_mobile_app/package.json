@@ -33,6 +33,7 @@
     "expo-sharing": "~57.0.23",
     "expo-splash-screen": "~57.0.10",
     "expo-status-bar": "~57.0.1",
+    "jpeg-js": "0.4.4",
     "pdf-lib": "1.17.1",
     "react": "19.2.3",
     "react-dom": "19.2.3",
