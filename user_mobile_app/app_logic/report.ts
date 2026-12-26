@@ -1,12 +1,16 @@
 /**
- * PDF report of one scan result: builds the report as an HTML page.
+ * PDF report of one scan result, drawn directly as a PDF file.
  *
  * FLOW: the result screen (app/(app)/scan/[id].tsx) -> reportExport.ts shareScanReport()
- *   -> buildReportHtml() (here) -> expo-print turns the HTML into a PDF -> share sheet.
- * Everything here is plain text work, so it is unit-tested without a phone
- * (app_logic_tests/report.test.ts). The wording matches the result screen, and every
- * finding is worded as an AI-assisted suggestion, never a diagnosis.
+ *   -> buildReportContent() picks the text (same wording as the result screen)
+ *   -> renderReportPdf() draws it with pdf-lib -> reportExport.ts saves and shares the bytes.
+ *
+ * The PDF is drawn in JavaScript rather than printed from a hidden web page, because
+ * Android's web-page printing produced empty files on phones (Dec 26 test). The same code
+ * runs in the unit tests (app_logic_tests/report.test.ts), so the file a phone makes is the
+ * file the tests check. Every finding is worded as an AI-assisted suggestion, never a diagnosis.
  */
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from 'pdf-lib';
 import {
   ANALYSIS_MODE_INFO,
   BONE_AGE_RANGE_NOTE,
@@ -21,16 +25,34 @@ import {
   runsFracture,
   xrayWarningFrom,
   type AnalysisResultRow,
+  type BoxNormalized,
 } from './contract';
 import { formatFullScanDate } from './format';
 import type { ScanRecord } from './records';
 
-/** What the report needs. The X-ray comes in as a data URI (data:image/jpeg;base64,...) so the
- * PDF does not depend on the short-lived image link; null prints "image not available". */
-export interface ReportInput {
-  record: ScanRecord;
-  imageDataUri: string | null;
-  generatedAt: Date;
+// ─── What the report says ────────────────────────────────────────────────────
+
+export type Tone = 'fracture' | 'intact' | 'low' | 'neutral';
+export type LineStyle = 'body' | 'strong' | 'small' | 'smallStrong' | 'muted';
+
+export interface ReportRow { label: string; value: string }
+export interface ReportSection {
+  title: string;
+  headline?: { text: string; tone: Tone };
+  lines: { text: string; style: LineStyle }[];
+  rows: ReportRow[];
+  note?: string;
+}
+/** Everything printed on the report, in reading order. Built by buildReportContent(). */
+export interface ReportContent {
+  title: string;
+  made: string;
+  details: ReportRow[];
+  sections: ReportSection[];
+  /** Fracture boxes drawn on the X-ray (none when the model output is hidden). */
+  boxes: { box: BoxNormalized; label: string }[];
+  disclaimer: string;
+  footer: string;
 }
 
 /** A report can only be made for a finished scan with a saved result. Used to show the button. */
@@ -49,172 +71,319 @@ export function reportFileName(record: Pick<ScanRecord, 'created_at' | 'patient'
   return `PediaFracture_${code || 'scan'}_${date}.pdf`;
 }
 
-/** Makes text safe to put inside the HTML (patient codes and server text are not trusted markup). */
-export function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-type Tone = 'fracture' | 'intact' | 'low' | 'neutral';
-
 /** The finding headline and its colour, same wording as the app's finding chip (ui.tsx findingLook). */
-export function reportFinding(result: Pick<AnalysisResultRow, 'fracture_detected' | 'confidence'>): { label: string; tone: Tone } {
-  if (result.fracture_detected === null) return { label: 'Fracture check not run', tone: 'neutral' };
+export function reportFinding(result: Pick<AnalysisResultRow, 'fracture_detected' | 'confidence'>): { text: string; tone: Tone } {
+  if (result.fracture_detected === null) return { text: 'Fracture check not run', tone: 'neutral' };
   const s = deriveFindingStatus(result.fracture_detected, result.confidence);
-  if (s === 'no_fracture') return { label: 'No fracture suggested', tone: 'intact' };
-  if (s === 'low_confidence') return { label: 'Lower confidence, review carefully', tone: 'low' };
-  return { label: 'Fracture suggested', tone: 'fracture' };
+  if (s === 'no_fracture') return { text: 'No fracture suggested', tone: 'intact' };
+  if (s === 'low_confidence') return { text: 'Lower confidence, review carefully', tone: 'low' };
+  return { text: 'Fracture suggested', tone: 'fracture' };
 }
 
 const genderText = (g: 'M' | 'F' | undefined | null) => (g === 'F' ? 'Female' : g === 'M' ? 'Male' : 'Unknown');
+const NOT_RUN = 'Not run for this scan.';
 
-/** One "label  value" line. Both parts are escaped here. */
-function row(label: string, value: string): string {
-  return `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
-}
-
-/** The X-ray with its fracture boxes drawn on top, as on the result screen. */
-function xraySection(input: ReportInput): string {
-  const r = input.record.result;
-  if (!input.imageDataUri || !/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(input.imageDataUri)) {
-    return '<div class="xray empty">X-ray image not available</div>';
+function fractureSection(r: AnalysisResultRow): ReportSection {
+  const s: ReportSection = { title: `Fracture detection · ${ANALYSIS_MODE_INFO.fracture.model}`, lines: [], rows: [] };
+  if (!runsFracture(r.analysis_mode)) {
+    s.lines.push({ text: NOT_RUN, style: 'muted' });
+    return s;
   }
-  const boxes = (r && runsFracture(r.analysis_mode) && !xrayWarningFrom(r.clinical_disclaimer) ? r.detections : [])
-    .map((d) => {
-      const [x1, y1, x2, y2] = d.box_normalized.map((v) => Math.min(1, Math.max(0, Number(v)) || 0));
-      const pct = (v: number) => `${(v * 100).toFixed(2)}%`;
-      return (
-        `<div class="box" style="left:${pct(x1)};top:${pct(y1)};width:${pct(x2 - x1)};height:${pct(y2 - y1)}">` +
-        `<span>${Math.round(d.confidence * 100)}%</span></div>`
-      );
-    })
-    .join('');
-  return `<div class="xray"><div class="frame"><img src="${input.imageDataUri}" alt="Wrist X-ray" />${boxes}</div></div>`;
-}
-
-/** Fracture detection card. */
-function fractureSection(r: AnalysisResultRow): string {
-  const head = `<h2>Fracture detection · ${escapeHtml(ANALYSIS_MODE_INFO.fracture.model)}</h2>`;
-  if (!runsFracture(r.analysis_mode)) return `<section>${head}<p class="muted">Not run for this scan.</p></section>`;
   const warning = xrayWarningFrom(r.clinical_disclaimer);
   if (warning) {
-    return `<section>${head}<p class="headline tone-low">Check this image</p><p>${escapeHtml(warning)}</p><p>${escapeHtml(UNRELIABLE_RESULT_TEXT)}</p></section>`;
+    s.headline = { text: 'Check this image', tone: 'low' };
+    s.lines.push({ text: warning, style: 'body' }, { text: UNRELIABLE_RESULT_TEXT, style: 'body' });
+    return s;
   }
-  const f = reportFinding(r);
-  const regions = r.fracture_detected
-    ? `The model suggests ${r.detections.length} possible fracture region${r.detections.length === 1 ? '' : 's'}, highlighted on the image.`
-    : 'The model did not suggest a fracture on this image.';
-  const conf = `Top confidence ${r.confidence != null ? `${Math.round(r.confidence * 100)}%` : 'not available'}`;
+  s.headline = reportFinding(r);
+  s.lines.push({
+    text: r.fracture_detected
+      ? `The model suggests ${r.detections.length} possible fracture region${r.detections.length === 1 ? '' : 's'}, highlighted on the image.`
+      : 'The model did not suggest a fracture on this image.',
+    style: 'body',
+  });
+  s.lines.push({ text: `Top confidence ${r.confidence != null ? `${Math.round(r.confidence * 100)}%` : 'not available'}`, style: 'strong' });
   const evidence = bandEvidence(r.fracture_detected, r.confidence);
+  if (evidence) s.lines.push({ text: evidence, style: 'small' });
   const type = fractureTypeText(r.fracture_type, r.fracture_detected);
-  return (
-    `<section>${head}<p class="headline tone-${f.tone}">${escapeHtml(f.label)}</p>` +
-    `<p>${escapeHtml(regions)}</p><p class="strong">${escapeHtml(conf)}</p>` +
-    (evidence ? `<p class="small">${escapeHtml(evidence)}</p>` : '') +
-    (type ? `<p class="small strong">${escapeHtml(type)}</p>` : '') +
-    '</section>'
-  );
+  if (type) s.lines.push({ text: type, style: 'smallStrong' });
+  return s;
 }
 
-/** Bone age card. */
-function boneAgeSection(record: ScanRecord, r: AnalysisResultRow): string {
-  const head = `<h2>Bone age · ${escapeHtml(ANALYSIS_MODE_INFO.bone_age.model)}</h2>`;
-  if (!runsBoneAge(r.analysis_mode)) return `<section>${head}<p class="muted">Not run for this scan.</p></section>`;
-  if (xrayWarningFrom(r.clinical_disclaimer)) return `<section>${head}<p>${escapeHtml(UNRELIABLE_RESULT_TEXT)}</p></section>`;
+function boneAgeSection(record: ScanRecord, r: AnalysisResultRow): ReportSection {
+  const s: ReportSection = { title: `Bone age · ${ANALYSIS_MODE_INFO.bone_age.model}`, lines: [], rows: [] };
+  if (!runsBoneAge(r.analysis_mode)) {
+    s.lines.push({ text: NOT_RUN, style: 'muted' });
+    return s;
+  }
+  if (xrayWarningFrom(r.clinical_disclaimer)) {
+    s.lines.push({ text: UNRELIABLE_RESULT_TEXT, style: 'body' });
+    return s;
+  }
   const p = record.patient;
   const est = r.bone_age_months;
-  const rows = [
-    row('Estimated bone age', est != null ? formatAgeMonths(est) : 'Not available'),
-    row('Actual age', p ? formatAgeMonths(p.age_months) : 'Unknown'),
-  ];
+  s.rows.push({ label: 'Estimated bone age', value: est != null ? formatAgeMonths(est) : 'Not available' });
+  s.rows.push({ label: 'Actual age', value: p ? formatAgeMonths(p.age_months) : 'Unknown' });
   if (est != null) {
     const range = boneAgeRange(est);
-    rows.push(row('Likely range', `${formatAgeMonths(range.low)} to ${formatAgeMonths(range.high)}`));
+    s.rows.push({ label: 'Likely range', value: `${formatAgeMonths(range.low)} to ${formatAgeMonths(range.high)}` });
     if (p) {
       const diff = Math.round(est - p.age_months);
-      rows.push(row('Bone age vs. actual age', diff === 0 ? 'Same' : `${diff > 0 ? '+' : '−'}${formatAgeMonths(Math.abs(diff))}`));
+      s.rows.push({ label: 'Bone age vs. actual age', value: diff === 0 ? 'Same' : `${diff > 0 ? '+' : '-'}${formatAgeMonths(Math.abs(diff))}` });
     }
+    s.note = BONE_AGE_RANGE_NOTE;
   }
-  return `<section>${head}<table>${rows.join('')}</table>${est != null ? `<p class="small muted">${escapeHtml(BONE_AGE_RANGE_NOTE)}</p>` : ''}</section>`;
+  return s;
 }
 
-// Print colours: the app's brand blue with darker status colours that read on white paper.
-const CSS = `
-@page { size: A4; margin: 14mm; }
-* { box-sizing: border-box; }
-body { margin: 0; font-family: Inter, -apple-system, Roboto, 'Segoe UI', Arial, sans-serif; color: #1B1F25; font-size: 11.5px; line-height: 1.5; }
-header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #0272EA; padding-bottom: 10px; margin-bottom: 14px; }
-header h1 { margin: 0; font-size: 20px; letter-spacing: -0.2px; }
-header .brand { color: #0272EA; font-weight: 700; font-size: 12px; letter-spacing: 0.4px; text-transform: uppercase; }
-header .when { color: #595452; font-size: 10.5px; text-align: right; }
-.grid { display: flex; gap: 14px; align-items: flex-start; }
-.col { flex: 1; min-width: 0; }
-section { border: 1px solid #D5CDC8; border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; page-break-inside: avoid; }
-h2 { margin: 0 0 6px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: #595452; }
-p { margin: 4px 0; }
-table { width: 100%; border-collapse: collapse; }
-th { text-align: left; font-weight: 400; color: #595452; padding: 3px 8px 3px 0; width: 48%; }
-td { font-weight: 600; padding: 3px 0; font-variant-numeric: tabular-nums; }
-.headline { font-size: 17px; font-weight: 700; margin: 2px 0 6px; }
-.tone-fracture { color: #C62828; } .tone-intact { color: #1B7F55; } .tone-low { color: #9A6200; } .tone-neutral { color: #595452; }
-.strong { font-weight: 700; } .small { font-size: 10px; } .muted { color: #595452; }
-.xray { background: #010C1A; border-radius: 12px; padding: 8px; text-align: center; page-break-inside: avoid; }
-.xray.empty { color: #A9A29D; padding: 60px 8px; }
-.frame { position: relative; display: inline-block; max-width: 100%; }
-.frame img { display: block; max-width: 100%; max-height: 118mm; }
-.box { position: absolute; border: 2px solid #FF8A80; border-radius: 4px; background: rgba(255, 138, 128, 0.12); }
-.box span { position: absolute; top: -16px; left: -2px; background: #FF8A80; color: #010C1A; font-size: 9px; font-weight: 700; padding: 0 4px; border-radius: 3px; }
-.disclaimer { border: 1px solid #E0A93B; background: #FFF6E5; color: #6B4A00; border-radius: 12px; padding: 8px 12px; font-weight: 600; margin-top: 4px; }
-footer { margin-top: 10px; color: #595452; font-size: 9.5px; text-align: center; }
-`;
-
 /**
- * Builds the whole report as one HTML page (A4). Input: the scan record as the result
- * screen has it, the X-ray as a data URI, and the time the report is made.
- * Result goes to: reportExport.ts, which prints it to a PDF file.
+ * Picks every text on the report from the scan record, as the result screen shows it.
+ * Result goes to: renderReportPdf().
  */
-export function buildReportHtml(input: ReportInput): string {
-  const { record } = input;
+export function buildReportContent(record: ScanRecord, generatedAt: Date): ReportContent {
   const r = record.result;
   const p = record.patient;
-  const scanDate = formatFullScanDate(Date.parse(record.created_at));
-  const made = formatFullScanDate(input.generatedAt.getTime());
   const mode = r?.analysis_mode ?? record.mode;
+  const showBoxes = r != null && runsFracture(r.analysis_mode) && xrayWarningFrom(r.clinical_disclaimer) == null;
+  return {
+    title: 'Wrist X-ray scan report',
+    made: `Report made ${formatFullScanDate(generatedAt.getTime())}`,
+    details: [
+      { label: 'Patient code', value: p?.patient_code || 'None' },
+      { label: 'Age', value: p ? formatAgeMonths(p.age_months) : 'Unknown' },
+      { label: 'Gender', value: genderText(p?.gender) },
+      { label: 'Scan date', value: formatFullScanDate(Date.parse(record.created_at)) },
+      { label: 'Analysis', value: ANALYSIS_MODE_INFO[mode].title },
+    ],
+    sections: r
+      ? [fractureSection(r), boneAgeSection(record, r)]
+      : [{ title: 'Result', lines: [{ text: 'No saved result for this scan.', style: 'muted' }], rows: [] }],
+    boxes: showBoxes ? r.detections.map((d) => ({ box: d.box_normalized, label: `${Math.round(d.confidence * 100)}%` })) : [],
+    disclaimer: r?.clinical_disclaimer || DEFAULT_CLINICAL_DISCLAIMER,
+    footer: 'Made with the PediaFracture AI app.',
+  };
+}
 
-  const details = [
-    row('Patient code', p?.patient_code || 'None'),
-    row('Age', p ? formatAgeMonths(p.age_months) : 'Unknown'),
-    row('Gender', genderText(p?.gender)),
-    row('Scan date', scanDate),
-    row('Analysis', ANALYSIS_MODE_INFO[mode].title),
-  ].join('');
+// ─── Drawing the PDF ─────────────────────────────────────────────────────────
 
-  const results = r
-    ? fractureSection(r) + boneAgeSection(record, r)
-    : '<section><h2>Result</h2><p class="muted">No saved result for this scan.</p></section>';
+const hex = (h: string): RGB => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
+// The app's brand blue, with darker status colours that read on white paper.
+const C = {
+  ink: hex('#1B1F25'),
+  muted: hex('#595452'),
+  line: hex('#D5CDC8'),
+  blue: hex('#0272EA'),
+  well: hex('#010C1A'),
+  wellText: hex('#A9A29D'),
+  box: hex('#FF8A80'),
+  amberLine: hex('#E0A93B'),
+  amberBg: hex('#FFF6E5'),
+  amberText: hex('#6B4A00'),
+  tone: { fracture: hex('#C62828'), intact: hex('#1B7F55'), low: hex('#9A6200'), neutral: hex('#595452') } as Record<Tone, RGB>,
+};
 
-  return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${escapeHtml(reportFileName(record).replace(/\.pdf$/, ''))}</title>
-<style>${CSS}</style></head>
-<body>
-<header>
-  <div><div class="brand">PediaFracture AI</div><h1>Wrist X-ray scan report</h1></div>
-  <div class="when">Report made ${escapeHtml(made)}</div>
-</header>
-<div class="grid">
-  <div class="col">${xraySection(input)}</div>
-  <div class="col">
-    <section><h2>Patient and scan</h2><table>${details}</table></section>
-    ${results}
-  </div>
-</div>
-<div class="disclaimer">${escapeHtml(r?.clinical_disclaimer || DEFAULT_CLINICAL_DISCLAIMER)}</div>
-<footer>Made with the PediaFracture AI app.</footer>
-</body></html>`;
+const A4 = { width: 595.28, height: 841.89 };
+const MARGIN = 40;
+const GAP = 16;
+const LEFT_W = 238;
+const RIGHT_X = MARGIN + LEFT_W + GAP;
+const RIGHT_W = A4.width - MARGIN - RIGHT_X;
+const PAD = 12;
+
+/** The standard PDF fonts only print Latin text. Swaps the few common characters they lack
+ * and replaces anything else (e.g. a patient code typed in another script) with "?". */
+export function printable(font: PDFFont, text: string): string {
+  const swapped = text
+    .replace(/[\u2212\u2010\u2011]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\s+/g, ' ');
+  let out = '';
+  for (const ch of swapped) {
+    try {
+      font.encodeText(ch);
+      out += ch;
+    } catch {
+      out += '?';
+    }
+  }
+  return out;
+}
+
+/** Splits text into lines that fit `width` at `size`. A word wider than the column is cut. */
+export function wrap(font: PDFFont, text: string, size: number, width: number): string[] {
+  const words = printable(font, text).split(' ');
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (font.widthOfTextAtSize(next, size) <= width || !line) {
+      line = next;
+    } else {
+      lines.push(line);
+      line = word;
+    }
+    while (line.length > 1 && font.widthOfTextAtSize(line, size) > width) {
+      let cut = line.length - 1;
+      while (cut > 1 && font.widthOfTextAtSize(line.slice(0, cut), size) > width) cut--;
+      lines.push(line.slice(0, cut));
+      line = line.slice(cut);
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** A rounded rectangle whose top-left corner is (x, top), in page coordinates. */
+function roundRect(page: PDFPage, x: number, top: number, w: number, h: number, r: number, opts: { fill?: RGB; border?: RGB }) {
+  const path = `M ${r} 0 H ${w - r} Q ${w} 0 ${w} ${r} V ${h - r} Q ${w} ${h} ${w - r} ${h} H ${r} Q 0 ${h} 0 ${h - r} V ${r} Q 0 0 ${r} 0 Z`;
+  page.drawSvgPath(path, { x, y: top, color: opts.fill, borderColor: opts.border, borderWidth: opts.border ? 0.8 : 0 });
+}
+
+interface Fonts { regular: PDFFont; bold: PDFFont }
+
+const STYLE: Record<LineStyle, { size: number; bold: boolean; color: RGB; leading: number }> = {
+  body: { size: 9.5, bold: false, color: C.ink, leading: 13 },
+  strong: { size: 9.5, bold: true, color: C.ink, leading: 13 },
+  small: { size: 8, bold: false, color: C.ink, leading: 11 },
+  smallStrong: { size: 8, bold: true, color: C.ink, leading: 11 },
+  muted: { size: 9.5, bold: false, color: C.muted, leading: 13 },
+};
+
+/** Draws label/value rows from `top` down. Returns the height used. */
+function drawRows(page: PDFPage, f: Fonts, rows: ReportRow[], x: number, top: number, width: number): number {
+  const labelW = width * 0.46;
+  let y = top;
+  for (const row of rows) {
+    const label = wrap(f.regular, row.label, 9, labelW - 6);
+    const value = wrap(f.bold, row.value, 9, width - labelW);
+    label.forEach((t, i) => page.drawText(t, { x, y: y - 9 - i * 12, size: 9, font: f.regular, color: C.muted }));
+    value.forEach((t, i) => page.drawText(t, { x: x + labelW, y: y - 9 - i * 12, size: 9, font: f.bold, color: C.ink }));
+    y -= Math.max(label.length, value.length) * 12 + 4;
+  }
+  return top - y;
+}
+
+/** Draws one bordered section card with its top at `top`. Returns its height. */
+function drawSection(page: PDFPage, f: Fonts, s: ReportSection, x: number, top: number, width: number): number {
+  const inner = width - PAD * 2;
+  let y = top - PAD;
+  page.drawText(printable(f.bold, s.title.toUpperCase()), { x: x + PAD, y: y - 7.5, size: 7.5, font: f.bold, color: C.muted });
+  y -= 7.5 + 7;
+  if (s.headline) {
+    for (const t of wrap(f.bold, s.headline.text, 14, inner)) {
+      page.drawText(t, { x: x + PAD, y: y - 14, size: 14, font: f.bold, color: C.tone[s.headline.tone] });
+      y -= 18;
+    }
+    y -= 2;
+  }
+  for (const line of s.lines) {
+    const st = STYLE[line.style];
+    const font = st.bold ? f.bold : f.regular;
+    for (const t of wrap(font, line.text, st.size, inner)) {
+      page.drawText(t, { x: x + PAD, y: y - st.size, size: st.size, font, color: st.color });
+      y -= st.leading;
+    }
+    y -= 3;
+  }
+  if (s.rows.length) y -= drawRows(page, f, s.rows, x + PAD, y, inner);
+  if (s.note) {
+    y -= 2;
+    for (const t of wrap(f.regular, s.note, 7.5, inner)) {
+      page.drawText(t, { x: x + PAD, y: y - 7.5, size: 7.5, font: f.regular, color: C.muted });
+      y -= 10;
+    }
+  }
+  const height = top - y + PAD - 3;
+  roundRect(page, x, top, width, height, 9, { border: C.line });
+  return height;
+}
+
+/** The X-ray panel with its fracture boxes, top at `top`. Returns the panel height. */
+function drawXray(page: PDFPage, f: Fonts, image: PDFImage | null, boxes: ReportContent['boxes'], top: number): number {
+  if (!image) {
+    const h = 170;
+    roundRect(page, MARGIN, top, LEFT_W, h, 10, { fill: C.well });
+    const t = 'X-ray image not available';
+    page.drawText(t, { x: MARGIN + (LEFT_W - f.regular.widthOfTextAtSize(t, 9)) / 2, y: top - h / 2 - 3, size: 9, font: f.regular, color: C.wellText });
+    return h;
+  }
+  const scale = Math.min((LEFT_W - 16) / image.width, 380 / image.height);
+  const w = image.width * scale;
+  const h = image.height * scale;
+  const panelH = h + 16;
+  roundRect(page, MARGIN, top, LEFT_W, panelH, 10, { fill: C.well });
+  const ix = MARGIN + (LEFT_W - w) / 2;
+  const iy = top - 8 - h; // bottom-left corner of the image
+  page.drawImage(image, { x: ix, y: iy, width: w, height: h });
+  for (const b of boxes) {
+    const [x1, y1, x2, y2] = b.box.map((v) => Math.min(1, Math.max(0, Number(v) || 0)));
+    const bx = ix + x1 * w;
+    const by = iy + (1 - y2) * h;
+    const bw = Math.max(1, (x2 - x1) * w);
+    const bh = Math.max(1, (y2 - y1) * h);
+    page.drawRectangle({ x: bx, y: by, width: bw, height: bh, color: C.box, opacity: 0.14, borderColor: C.box, borderWidth: 1.6, borderOpacity: 1 });
+    const label = printable(f.bold, b.label);
+    const lw = f.bold.widthOfTextAtSize(label, 7) + 6;
+    const ly = Math.min(by + bh + 1, top - 8 - 10);
+    page.drawRectangle({ x: bx, y: ly, width: lw, height: 10, color: C.box });
+    page.drawText(label, { x: bx + 3, y: ly + 2.5, size: 7, font: f.bold, color: C.well });
+  }
+  return panelH;
+}
+
+/**
+ * Draws the report as a one-page A4 PDF. Input: the report text and the X-ray as JPEG bytes
+ * (null, or bytes that are not a JPEG, print "image not available").
+ * Result goes to: reportExport.ts, which saves and shares the bytes.
+ */
+export async function renderReportPdf(content: ReportContent, xrayJpeg: Uint8Array | null): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.setTitle(content.title);
+  doc.setProducer('PediaFracture AI');
+  doc.setCreator('PediaFracture AI');
+  const f: Fonts = { regular: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) };
+  const page = doc.addPage([A4.width, A4.height]);
+
+  let image: PDFImage | null = null;
+  if (xrayJpeg && xrayJpeg.length > 0) {
+    try {
+      image = await doc.embedJpg(xrayJpeg);
+    } catch {
+      image = null;
+    }
+  }
+
+  // Header: brand, title, time made, blue rule.
+  let top = A4.height - MARGIN;
+  page.drawText('PEDIAFRACTURE AI', { x: MARGIN, y: top - 9, size: 9, font: f.bold, color: C.blue });
+  page.drawText(printable(f.bold, content.title), { x: MARGIN, y: top - 32, size: 19, font: f.bold, color: C.ink });
+  const made = printable(f.regular, content.made);
+  page.drawText(made, { x: A4.width - MARGIN - f.regular.widthOfTextAtSize(made, 8.5), y: top - 31, size: 8.5, font: f.regular, color: C.muted });
+  top -= 42;
+  page.drawRectangle({ x: MARGIN, y: top - 2.5, width: A4.width - MARGIN * 2, height: 2.5, color: C.blue });
+  top -= 16;
+
+  // Left column: the X-ray. Right column: patient details, then the result cards.
+  const leftBottom = top - drawXray(page, f, image, content.boxes, top);
+  let right = top;
+  right -= drawSection(page, f, { title: 'Patient and scan', rows: content.details, lines: [] }, RIGHT_X, right, RIGHT_W) + 10;
+  for (const s of content.sections) right -= drawSection(page, f, s, RIGHT_X, right, RIGHT_W) + 10;
+
+  // Disclaimer across the page, then the footer.
+  let y = Math.min(leftBottom - 12, right - 2);
+  const disc = wrap(f.bold, content.disclaimer, 9, A4.width - MARGIN * 2 - 24);
+  const dh = disc.length * 12 + 14;
+  roundRect(page, MARGIN, y, A4.width - MARGIN * 2, dh, 9, { fill: C.amberBg, border: C.amberLine });
+  disc.forEach((t, i) => page.drawText(t, { x: MARGIN + 12, y: y - 16 - i * 12, size: 9, font: f.bold, color: C.amberText }));
+  y -= dh + 14;
+  const foot = printable(f.regular, content.footer);
+  page.drawText(foot, { x: (A4.width - f.regular.widthOfTextAtSize(foot, 8)) / 2, y: y - 8, size: 8, font: f.regular, color: C.muted });
+
+  return doc.save();
+}
+
+/** Builds the report of a scan and returns the PDF file's bytes. Used by reportExport.ts. */
+export async function buildReportPdf(record: ScanRecord, xrayJpeg: Uint8Array | null, generatedAt = new Date()): Promise<Uint8Array> {
+  return renderReportPdf(buildReportContent(record, generatedAt), xrayJpeg);
 }
