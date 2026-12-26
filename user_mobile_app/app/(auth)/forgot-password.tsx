@@ -61,6 +61,7 @@ export default function ForgotPassword() {
       />
       <Button
         title={cooldown > 0 ? `Send again in ${cooldown}s` : sent ? 'Send again' : 'Send reset link'}
+        arrow={cooldown <= 0}
         onPress={submit}
         loading={busy}
         disabled={cooldown > 0}

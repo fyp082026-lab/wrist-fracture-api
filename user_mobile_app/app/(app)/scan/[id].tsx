@@ -10,8 +10,8 @@
 import { useCallback, useState } from 'react';
 import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { SPACING } from '@/design_theme/theme';
-import { Banner, Button, Card, Chip, FindingChip, Header, Loading, Row, Screen, StatusChip, styles as ui } from '@/ui_components/ui';
+import { COLORS, FONTS, RADIUS, SPACING, TABULAR_NUMBERS } from '@/design_theme/theme';
+import { Banner, Button, Card, Chip, Eyebrow, Header, Loading, Row, Screen, StatusChip, findingLook, styles as ui } from '@/ui_components/ui';
 import { XrayView } from '@/ui_components/XrayView';
 import {
   ANALYSIS_MODE_INFO,
@@ -111,42 +111,51 @@ export default function ScanResult() {
   const unreliable = isUnreliableResult(r);
   const ageDiff = boneAge != null && p ? Math.round(boneAge - p.age_months) : null;
 
+  const finding = r ? findingLook(r.fracture_detected, r.confidence) : null;
+  const when = formatFullScanDate(Date.parse(record.created_at));
+
   return (
     <Screen edges={['top', 'bottom', 'left', 'right']} onRefresh={load} refreshing={false}>
-      <Header title="Scan result" subtitle={formatFullScanDate(Date.parse(record.created_at))} onBack={back} />
+      <Header title="Scan result" subtitle={p?.patient_code ? `${p.patient_code} · ${when}` : when} onBack={back} />
       {error ? <Banner kind="warning" message={`Could not refresh: ${error}`} /> : null}
 
-      <XrayView uri={record.imageUrl} detections={r?.detections ?? []} />
+      <Card style={styles.imageCard}>
+        <XrayView uri={record.imageUrl} detections={r?.detections ?? []} />
+      </Card>
 
       {record.status === 'completed' && r ? (
         <>
           <Card style={styles.section}>
-            <Text style={ui.label}>FRACTURE DETECTION · {ANALYSIS_MODE_INFO.fracture.model.toUpperCase()}</Text>
+            <Eyebrow>Fracture detection · {ANALYSIS_MODE_INFO.fracture.model}</Eyebrow>
             {runsFracture(r.analysis_mode) ? (
               <>
                 {xrayWarning ? (
                   <>
                     <Banner kind="warning" message={`Check this image. ${xrayWarning}`} />
-                    <Chip label="Check this image" icon="alert-circle-outline" tone="neutral" />
+                    <Chip label="Check this image" tone="neutral" />
                     <Text style={ui.body}>{UNRELIABLE_RESULT_TEXT}</Text>
                   </>
                 ) : (
                   <>
-                    <FindingChip fracture={r.fracture_detected} confidence={r.confidence} />
-                    <Text style={ui.body}>
+                    {finding ? (
+                      <Text style={[styles.headline, { color: COLORS.status[finding.tone].text }]} accessibilityRole="header">{finding.label}</Text>
+                    ) : null}
+                    <Text style={styles.text}>
                       {r.fracture_detected
                         ? `The model suggests ${r.detections.length} possible fracture region${r.detections.length === 1 ? '' : 's'}, highlighted on the image.`
                         : 'The model did not suggest a fracture on this image.'}
                     </Text>
+                    <Text style={[styles.strong, TABULAR_NUMBERS]}>
+                      Top confidence {r.confidence != null ? `${Math.round(r.confidence * 100)}%` : 'not available'}
+                    </Text>
                     {bandEvidence(r.fracture_detected, r.confidence) ? (
-                      <Text style={ui.body}>{bandEvidence(r.fracture_detected, r.confidence)}</Text>
+                      <Text style={styles.small}>{bandEvidence(r.fracture_detected, r.confidence)}</Text>
                     ) : null}
                     {fractureTypeText(r.fracture_type, r.fracture_detected) ? (
-                      <Text style={ui.body}>{fractureTypeText(r.fracture_type, r.fracture_detected)}</Text>
+                      <Text style={[styles.small, styles.smallStrong]}>{fractureTypeText(r.fracture_type, r.fracture_detected)}</Text>
                     ) : null}
                   </>
                 )}
-                {xrayWarning ? null : <Row label="Top confidence" value={r.confidence != null ? `${Math.round(r.confidence * 100)}%` : 'Not available'} />}
               </>
             ) : (
               <NotRun />
@@ -154,16 +163,19 @@ export default function ScanResult() {
           </Card>
 
           <Card style={styles.section}>
-            <Text style={ui.label}>BONE AGE · {ANALYSIS_MODE_INFO.bone_age.model.toUpperCase()}</Text>
+            <Eyebrow>Bone age · {ANALYSIS_MODE_INFO.bone_age.model}</Eyebrow>
             {runsBoneAge(r.analysis_mode) && unreliable ? (
-              <Text style={ui.body}>{UNRELIABLE_RESULT_TEXT}</Text>
+              <Text style={styles.text}>{UNRELIABLE_RESULT_TEXT}</Text>
             ) : runsBoneAge(r.analysis_mode) ? (
               <>
-                <Row label="Estimated bone age" value={boneAge != null ? formatAgeMonths(boneAge) : 'Not available'} />
+                <View style={styles.figures}>
+                  <Figure value={boneAge != null ? formatAgeMonths(boneAge) : 'N/A'} label="Estimated bone age" />
+                  <Figure value={p ? formatAgeMonths(p.age_months) : 'Unknown'} label="Actual age" />
+                  <Figure value={p ? (p.gender === 'F' ? 'Female' : 'Male') : 'Unknown'} label="Gender" />
+                </View>
                 {boneAge != null ? (
                   <Row label="Likely range" value={`${formatAgeMonths(boneAgeRange(boneAge).low)} – ${formatAgeMonths(boneAgeRange(boneAge).high)}`} />
                 ) : null}
-                <Row label="Actual age" value={p ? formatAgeMonths(p.age_months) : 'Unknown'} />
                 {ageDiff != null ? (
                   <Row label="Bone age vs. actual age" value={ageDiff === 0 ? 'Same' : `${ageDiff > 0 ? '+' : '−'}${formatAgeMonths(Math.abs(ageDiff))}`} />
                 ) : null}
@@ -176,11 +188,11 @@ export default function ScanResult() {
         </>
       ) : (
         <Card style={styles.section}>
-          <Text style={ui.label}>{ANALYSIS_MODE_INFO[record.mode].title.toUpperCase()}</Text>
+          <Eyebrow>{ANALYSIS_MODE_INFO[record.mode].title}</Eyebrow>
           {record.status === 'completed' ? (
             <>
               <StatusChip status="completed" />
-              <Text style={ui.body}>
+              <Text style={styles.text}>
                 {record.resultUnreadable
                   ? 'The analysis finished and was saved, but this result could not be displayed. Pull down to retry; if it persists, contact the administrator.'
                   : 'The analysis finished, but its result is not available yet. Pull down to refresh.'}
@@ -189,37 +201,53 @@ export default function ScanResult() {
           ) : record.status === 'failed' ? (
             <>
               <StatusChip status="failed" />
-              <Text style={ui.body}>The analysis did not complete. Start a new scan with this X-ray to try again.</Text>
+              <Text style={styles.text}>The analysis did not complete. Start a new scan with this X-ray to try again.</Text>
             </>
           ) : record.status === 'not_analysed' ? (
             <>
               <StatusChip status="not_analysed" />
-              <Text style={ui.body}>
+              <Text style={styles.text}>
                 This scan was never picked up by the analysis server (the upload or the request was dropped). Start a new scan with this X-ray to try again.
               </Text>
             </>
           ) : (
             <>
               <StatusChip status={record.status} />
-              <Text style={ui.body}>The server is still working on this scan. This page updates automatically.</Text>
+              <Text style={styles.text}>The server is still working on this scan. This page updates automatically.</Text>
             </>
           )}
         </Card>
       )}
 
-      <Card style={{ marginTop: SPACING.base, marginBottom: SPACING.lg }}>
+      <Card style={styles.section}>
+        <Eyebrow>Patient</Eyebrow>
         <Row label="Patient code" value={p?.patient_code || 'None'} />
         <Row label="Age" value={p ? formatAgeMonths(p.age_months) : 'Unknown'} />
         <Row label="Gender" value={p ? (p.gender === 'F' ? 'Female' : 'Male') : 'Unknown'} />
       </Card>
 
-      <View style={{ gap: SPACING.sm }}>
-        <Button title="New scan" icon="add-circle-outline" onPress={() => router.replace('/scan/new')} />
-        <Button title="Back to home" variant="secondary" onPress={() => router.replace('/home')} />
-        {pending ? null : <Button title="Delete scan" variant="danger" icon="trash-outline" onPress={confirmDelete} loading={deleting} />}
+      <View style={{ marginTop: SPACING.base }}>
+        <Banner kind="warning" message={r?.clinical_disclaimer || DEFAULT_CLINICAL_DISCLAIMER} />
       </View>
-      <Text style={[ui.disclaimer, { marginTop: SPACING.lg }]}>{r?.clinical_disclaimer || DEFAULT_CLINICAL_DISCLAIMER}</Text>
+
+      <View style={styles.actions}>
+        <Button title="Back to home" variant="secondary" icon="home-outline" onPress={() => router.replace('/home')} style={{ flex: 1, paddingHorizontal: SPACING.md }} />
+        <Button title="New scan" onPress={() => router.replace('/scan/new')} arrow style={{ flex: 1, paddingRight: SPACING.xxxl }} />
+      </View>
+      {pending ? null : (
+        <Button title="Delete scan" variant="danger" icon="trash-outline" onPress={confirmDelete} loading={deleting} style={{ marginTop: SPACING.md }} />
+      )}
     </Screen>
+  );
+}
+
+/** One big figure with its caption in the bone age card (e.g. "9y 0m / Estimated bone age"). */
+function Figure({ value, label }: { value: string; label: string }) {
+  return (
+    <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={`${label}: ${value}`}>
+      <Text style={[styles.figure, TABULAR_NUMBERS]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+      <Text style={styles.figureLabel}>{label}</Text>
+    </View>
   );
 }
 
@@ -229,5 +257,15 @@ function NotRun() {
 }
 
 const styles = StyleSheet.create({
-  section: { marginTop: SPACING.base, gap: SPACING.sm },
+  imageCard: { padding: SPACING.sm, borderRadius: RADIUS.xl },
+  section: { marginTop: SPACING.base, gap: SPACING.sm, borderRadius: RADIUS.xl },
+  headline: { fontFamily: FONTS.bold, fontSize: 24, letterSpacing: -0.3 },
+  text: { fontFamily: FONTS.regular, fontSize: 14, lineHeight: 20, color: COLORS.textPrimary },
+  strong: { fontFamily: FONTS.bold, fontSize: 14, color: COLORS.textPrimary, marginTop: SPACING.xs },
+  small: { fontFamily: FONTS.regular, fontSize: 12, lineHeight: 17, color: COLORS.textPrimary },
+  smallStrong: { fontFamily: FONTS.semibold },
+  figures: { flexDirection: 'row', gap: SPACING.md, marginVertical: SPACING.xs },
+  figure: { fontFamily: FONTS.bold, fontSize: 22, color: COLORS.textPrimary },
+  figureLabel: { fontFamily: FONTS.regular, fontSize: 11, color: COLORS.textSecondary },
+  actions: { flexDirection: 'row', gap: SPACING.md, marginTop: SPACING.xs },
 });

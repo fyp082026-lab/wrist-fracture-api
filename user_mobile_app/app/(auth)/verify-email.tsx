@@ -6,7 +6,6 @@
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { AuthShell } from '@/ui_components/AuthShell';
 import { Banner, Button, styles as ui } from '@/ui_components/ui';
 import { COLORS } from '@/design_theme/theme';
@@ -47,13 +46,12 @@ export default function VerifyEmail() {
   };
 
   return (
-    <AuthShell title="Check your inbox" subtitle="One step left to activate your account">
+    <AuthShell title="Check your inbox" subtitle="One step left to activate your account" icon="mail-open-outline">
       {banner ? <Banner kind={banner.kind} message={banner.text} onDismiss={() => setBanner(null)} /> : null}
-      <View style={{ alignItems: 'center', gap: 8, marginBottom: 20 }}>
-        <Ionicons name="mail-open-outline" size={40} color={COLORS.primaryBright} />
-        <Text style={ui.subtitle}>We sent a verification link to</Text>
-        <Text style={ui.h2} numberOfLines={1}>{email || 'your email address'}</Text>
-        <Text style={[ui.body, { textAlign: 'center', marginTop: 8 }]}>
+      <View style={{ alignItems: 'center', gap: 4, marginBottom: 24 }}>
+        <Text style={[ui.footerLead, { fontSize: 15 }]}>We sent a verification link to</Text>
+        <Text style={[ui.footerLead, { fontSize: 15 }]} numberOfLines={1}>{email || 'your email address'}</Text>
+        <Text style={[ui.body, { textAlign: 'center', marginTop: 12, color: COLORS.textPrimary }]}>
           Open the link on this phone to sign in automatically. If you open it on a computer, your email is still
           verified: come back here and sign in.
         </Text>
@@ -66,7 +64,7 @@ export default function VerifyEmail() {
         disabled={cooldown > 0 || !email}
         style={{ marginBottom: 12 }}
       />
-      <Button title="I've verified, sign in" onPress={() => router.replace('/sign-in')} />
+      <Button title="Back to sign in" onPress={() => router.replace('/sign-in')} arrow />
     </AuthShell>
   );
 }

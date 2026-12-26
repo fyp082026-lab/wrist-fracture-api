@@ -84,33 +84,34 @@ function ProfileView({ banner, setBanner }: { banner: { kind: 'success' | 'error
   };
 
   return (
-    <Screen>
+    <Screen tabs>
       <Header title="Profile" />
-      <View style={styles.identity}>
+      <Card style={styles.identity}>
         <View style={styles.avatar}><Text style={styles.avatarText}>{initialsFromName(fullName || email)}</Text></View>
-        <View style={{ flex: 1 }}>
-          <Text style={ui.h2} numberOfLines={1}>{fullName || 'Add your name'}</Text>
-          <Text style={ui.subtitle} numberOfLines={1}>{email}</Text>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={styles.name} numberOfLines={1}>{fullName || 'Add your name'}</Text>
+          <Text style={ui.subtitle} numberOfLines={1}>{organisation || 'Organisation not set'}</Text>
+          <Text style={ui.hint} numberOfLines={1}>{email}</Text>
         </View>
-      </View>
+      </Card>
 
       {banner ? <Banner kind={banner.kind} message={banner.text} onDismiss={() => setBanner(null)} /> : null}
 
-      <Card style={{ marginBottom: SPACING.base }}>
-        <Text style={[ui.h2, { marginBottom: SPACING.md }]}>Your details</Text>
-        <TextField label="Full name" value={fullName} onChangeText={setFullName} autoComplete="name" />
-        <TextField label="Organisation (optional)" value={organisation} onChangeText={setOrganisation} />
-        <Button title="Save changes" onPress={save} loading={saving} disabled={!dirty} />
+      <Text style={styles.section}>Your details</Text>
+      <Card style={{ marginBottom: SPACING.xl }}>
+        <TextField label="Full name" icon="person-outline" placeholder="Your full name" value={fullName} onChangeText={setFullName} autoComplete="name" />
+        <TextField label="Organisation (optional)" icon="business-outline" placeholder="Organisation name" value={organisation} onChangeText={setOrganisation} />
+        <Button title="Save changes" onPress={save} loading={saving} disabled={!dirty} style={{ marginTop: SPACING.xs }} />
       </Card>
 
-      <Card style={{ marginBottom: SPACING.lg }}>
-        <Text style={[ui.h2, { marginBottom: SPACING.sm }]}>Password</Text>
-        <Button title="Email me a password reset link" variant="secondary" icon="key-outline" onPress={resetPassword} />
-      </Card>
-
-      <Button title="Sign out" variant="danger" icon="log-out-outline" onPress={confirmSignOut} />
-      <Button title="Delete account" variant="ghost" icon="trash-outline" onPress={confirmDeleteAccount} loading={deleting} style={{ marginTop: SPACING.base }} />
-      <Text style={[ui.hint, { textAlign: 'center', marginTop: SPACING.lg }]}>
+      <Text style={styles.section}>Password</Text>
+      <View style={{ gap: SPACING.md }}>
+        <Button title="Email me a password reset link" variant="secondary" icon="key-outline" align="start" onPress={resetPassword} />
+        <Button title="Sign out" variant="secondary" icon="log-out-outline" align="start" onPress={confirmSignOut} />
+        <Button title="Delete account" variant="danger" icon="trash-outline" align="start" onPress={confirmDeleteAccount} loading={deleting} />
+      </View>
+      <Text style={[ui.disclaimer, { marginTop: SPACING.xl }]}>AI-assisted finding. Decision support only, not a diagnosis.</Text>
+      <Text style={[ui.hint, { textAlign: 'center', marginTop: SPACING.sm }]}>
         PediaFracture AI {Constants.expoConfig?.version ?? ''}
       </Text>
     </Screen>
@@ -118,7 +119,9 @@ function ProfileView({ banner, setBanner }: { banner: { kind: 'success' | 'error
 }
 
 const styles = StyleSheet.create({
-  identity: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, marginBottom: SPACING.lg },
-  avatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: COLORS.primaryMutedBg, borderWidth: 1, borderColor: COLORS.primaryMutedBorder, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { fontFamily: FONTS.bold, fontSize: 18, color: COLORS.primaryBright },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: SPACING.base, marginBottom: SPACING.xl },
+  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: '#F2EEEB', alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontFamily: FONTS.bold, fontSize: 20, color: COLORS.backgroundBottom },
+  name: { fontFamily: FONTS.bold, fontSize: 19, color: COLORS.textPrimary },
+  section: { fontFamily: FONTS.semibold, fontSize: 15, color: COLORS.textPrimary, marginBottom: SPACING.md },
 });

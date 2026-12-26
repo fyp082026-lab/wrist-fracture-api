@@ -2,65 +2,90 @@
  * Design tokens: every colour, spacing step, corner radius and font used by the
  * app. Imported by ui_components/ and the screens in app/, so a change here
  * changes the look of the whole app.
+ *
+ * The values come from the Dec 25 design files: a dark night-blue to warm-grey
+ * background with soft circles behind frosted "glass" cards, a blue pill for the
+ * main action and outlined pastel status pills.
  */
 import { TextStyle } from 'react-native';
 
 export const COLORS = {
-  // Canvas & Surfaces (Obsidian Diagnostic Navy)
-  background: '#061426',
-  surfaceLowest: '#020E21',
-  surfaceLow: '#0E1C2F',
-  surface: '#132033',
-  surfaceHigh: '#1D2A3E',
-  surfaceHighest: '#28354A',
-  surfaceBorder: 'rgba(255, 255, 255, 0.08)',
-  surfaceBorderHigh: 'rgba(255, 255, 255, 0.16)',
-  surfaceBorderSubtle: 'rgba(255, 255, 255, 0.04)',
+  // Canvas: the background runs from night blue at the top to warm grey at the bottom.
+  background: '#1B1F25',
+  backgroundTop: '#010C1A',
+  backgroundBottom: '#353433',
 
-  // Brand Accents
-  primary: '#0D9488', // Clinical Teal
-  primaryBright: '#2DD4BF', // Mint Glow
-  primaryContainer: '#29A195',
-  onPrimaryContainer: '#00201D',
-  primaryMutedBg: 'rgba(45, 212, 191, 0.12)',
-  primaryMutedBorder: 'rgba(45, 212, 191, 0.35)',
+  // Glass surfaces: warm grey at low opacity, so the circles behind show through.
+  surfaceLowest: 'rgba(1, 12, 26, 0.30)', // input wells
+  surfaceLow: 'rgba(134, 125, 119, 0.20)', // cards, rows
+  surface: 'rgba(134, 125, 119, 0.30)', // pressed card
+  surfaceHigh: 'rgba(134, 125, 119, 0.32)',
+  surfaceHighest: 'rgba(134, 125, 119, 0.42)',
+  surfaceSolid: '#353433', // X-ray thumbnail tiles
+  tabBar: '#2F2E2D', // floating tab bar (solid, so it reads over any content)
+  imageWell: 'rgba(1, 12, 26, 0.85)', // behind an X-ray
+  surfaceBorder: 'rgba(255, 255, 255, 0.26)', // glass edge
+  surfaceBorderHigh: 'rgba(255, 255, 255, 0.40)',
+  surfaceBorderSubtle: 'rgba(255, 255, 255, 0.10)',
 
-  // Focus Ring (WCAG 2.2 AA visible focus)
-  focusRing: '#2DD4BF',
+  // Brand accents
+  primary: '#0272EA', // main button
+  primaryDeep: '#015BC0',
+  primaryBright: '#98CCFF', // links, accent icons, spinners
+  primaryContainer: '#01397C', // selected tab, selected option
+  onPrimaryContainer: '#FFFFFF',
+  primaryMutedBg: 'rgba(2, 114, 234, 0.24)',
+  primaryMutedBorder: 'rgba(152, 204, 255, 0.50)',
 
-  // Typography Contrast Levels
-  textPrimary: '#F8FAFC', // 98% contrast against canvas (>12:1)
-  textSecondary: '#94A3B8', // Units and clinical subtext (>6.5:1)
-  textMuted: '#8391A6', // Placeholder / tertiary text (≥4.5:1 on every surface)
-  outline: '#334155',
+  // Focus ring (WCAG 2.2 AA visible focus)
+  focusRing: '#98CCFF',
 
-  // Status & Findings (Tri-state diagnostic feedback)
+  // Text
+  textPrimary: '#FFFFFF',
+  textSecondary: '#CDC6C1', // warm grey subtext (>7:1 on the canvas)
+  textMuted: '#A9A29D', // placeholders and tertiary text (≥4.5:1 on cards)
+  outline: '#595452',
+
+  // Status pills: pastel text and outline on a tint of the same colour.
   status: {
     fracture: {
-      text: '#FCA5A5',
-      primary: '#EF4444',
-      bg: 'rgba(239, 68, 68, 0.15)',
-      border: 'rgba(239, 68, 68, 0.35)',
+      text: '#FF8A80',
+      primary: '#FF8A80',
+      bg: 'rgba(255, 138, 128, 0.18)',
+      border: '#FF8A80',
     },
     intact: {
-      text: '#6EE7B7',
-      primary: '#10B981',
-      bg: 'rgba(16, 185, 129, 0.15)',
-      border: 'rgba(16, 185, 129, 0.35)',
+      text: '#7FE0B5',
+      primary: '#7FE0B5',
+      bg: 'rgba(127, 224, 181, 0.18)',
+      border: '#7FE0B5',
     },
     lowConfidence: {
-      text: '#FCD34D',
-      primary: '#F59E0B',
-      bg: 'rgba(245, 158, 11, 0.15)',
-      border: 'rgba(245, 158, 11, 0.35)',
+      text: '#FFD08A',
+      primary: '#FFD08A',
+      bg: 'rgba(255, 208, 138, 0.16)',
+      border: '#FFD08A',
     },
     info: {
-      text: '#93C5FD',
-      primary: '#3B82F6',
-      bg: 'rgba(59, 130, 246, 0.15)',
-      border: 'rgba(59, 130, 246, 0.35)',
+      text: '#98CCFF',
+      primary: '#0272EA',
+      bg: 'rgba(2, 114, 234, 0.20)',
+      border: '#98CCFF',
+    },
+    neutral: {
+      text: '#D5CDC8',
+      primary: '#D5CDC8',
+      bg: 'rgba(213, 205, 200, 0.18)',
+      border: '#D5CDC8',
     },
   },
+};
+
+/** The soft circles drawn behind every screen (ui_components/Backdrop.tsx). */
+export const BLOBS = {
+  blue: 'rgba(1, 57, 124, 0.60)',
+  greyDark: 'rgba(89, 84, 82, 0.65)',
+  greyLight: 'rgba(134, 125, 119, 0.55)',
 };
 
 export const SPACING = {
@@ -79,14 +104,14 @@ export const SPACING = {
 export const RADIUS = {
   xs: 4,
   sm: 6,
-  md: 8,
-  lg: 12,
-  xl: 16,
-  xxl: 24,
-  full: 9999,
+  md: 10,
+  lg: 14, // inputs, option rows
+  xl: 20, // list rows, small cards
+  xxl: 28, // large glass cards
+  full: 9999, // buttons and pills
 };
 
-// Inter (Stitch typography). Custom fonts need one family per weight
+// Inter. Custom fonts need one family per weight
 export const FONTS = {
   regular: 'Inter_400Regular',
   medium: 'Inter_500Medium',
@@ -105,4 +130,6 @@ export const LAYOUT = {
   maxFormWidth: 480,
   headerHeight: 56,
   minTouchTarget: 48, // WCAG 2.2 AA compliant touch target minimum
+  buttonHeight: 54, // main pill buttons
+  tabBarSpace: 96, // room left at the bottom of tab screens for the floating tab bar
 };

@@ -44,7 +44,7 @@ export default function SignIn() {
       subtitle="Sign in to your PediaFracture account"
       footer={
         <>
-          <Text style={ui.subtitle}>New user?</Text>
+          <Text style={ui.footerLead}>New user?</Text>
           <Link href="/sign-up" asChild>
             <Pressable hitSlop={8} accessibilityRole="link"><Text style={ui.link}>Create an account</Text></Pressable>
           </Link>
@@ -81,10 +81,10 @@ export default function SignIn() {
       />
       <View style={{ alignItems: 'flex-end', marginBottom: 16, marginTop: -4 }}>
         <Link href={{ pathname: '/forgot-password', params: { email } }} asChild>
-          <Pressable hitSlop={8} accessibilityRole="link"><Text style={ui.link}>Forgot password?</Text></Pressable>
+          <Pressable hitSlop={8} accessibilityRole="link"><Text style={ui.footerLead}>Forgot password?</Text></Pressable>
         </Link>
       </View>
-      <Button title="Sign in" onPress={submit} loading={busy} />
+      <Button title="Sign in" onPress={submit} loading={busy} arrow />
     </AuthShell>
   );
 }

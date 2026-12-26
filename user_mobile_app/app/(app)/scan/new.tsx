@@ -8,14 +8,14 @@
  *       4. on success the app opens the result screen: scan/[id].tsx
  *       Errors come back as AnalysisServiceError and are shown in the banner.
  */
-import { useEffect, useRef, useState } from 'react';
-import { Alert, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Animated, BackHandler, Easing, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/design_theme/theme';
-import { Banner, Button, Card, Header, Screen, TextField, styles as ui } from '@/ui_components/ui';
+import { Banner, Button, Card, Header, Screen, styles as ui } from '@/ui_components/ui';
 import { checkPickedAsset } from '@/app_logic/imageIntake';
 import {
   AnalysisServiceError,
@@ -44,7 +44,7 @@ const STAGE_TEXT: Record<Exclude<Stage, 'idle'>, string> = {
 // Icon of each analysis option in section 3 of the form.
 const MODE_ICON: Record<AnalysisMode, keyof typeof Ionicons.glyphMap> = {
   fracture: 'scan-outline',
-  bone_age: 'body-outline',
+  bone_age: 'fitness-outline',
   both: 'layers-outline',
   fusion: 'sparkles-outline',
 };
@@ -85,27 +85,32 @@ export default function NewScan() {
       abort.current?.abort();
     };
   }, []);
+  // Asks before leaving while busy; the Analysing view's back arrow asks the same way.
+  const askToLeave = useCallback(() => {
+    const text = stage === 'uploading'
+      ? 'The X-ray is still uploading. If you leave now, the upload is cancelled and nothing is analysed.'
+      : 'The AI is still analysing. If you leave now, the result will appear in History when it is ready.';
+    const leave = () => {
+      abort.current?.abort();
+      router.back();
+    };
+    if (Platform.OS === 'web') {
+      if (globalThis.confirm?.(`Cancel analysis? ${text}`)) leave();
+      return;
+    }
+    Alert.alert('Cancel analysis?', text, [
+      { text: 'Keep waiting', style: 'cancel' },
+      { text: 'Leave', style: 'destructive', onPress: leave },
+    ]);
+  }, [stage, router]);
   useEffect(() => {
     if (!busy) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      const text = stage === 'uploading'
-        ? 'The X-ray is still uploading. If you leave now, the upload is cancelled and nothing is analysed.'
-        : 'The AI is still analysing. If you leave now, the result will appear in History when it is ready.';
-      Alert.alert('Cancel analysis?', text, [
-        { text: 'Keep waiting', style: 'cancel' },
-        {
-          text: 'Leave',
-          style: 'destructive',
-          onPress: () => {
-            abort.current?.abort();
-            router.back();
-          },
-        },
-      ]);
+      askToLeave();
       return true;
     });
     return () => sub.remove();
-  }, [busy, stage, router]);
+  }, [busy, askToLeave]);
 
   // Opens the camera or gallery, checks the chosen image, and stores its local
   // address in `imageUri` (previewed below, uploaded later by analyze()).
@@ -195,10 +200,32 @@ export default function NewScan() {
     }
   };
 
+  // While uploading or analysing, the screen shows the design's "Analysing" view instead of
+  // the form. The pipeline keeps running in this same screen, so cancel and back work as before.
+  if (busy) {
+    return (
+      <Screen edges={['top', 'bottom', 'left', 'right']}>
+        <Stack.Screen options={{ gestureEnabled: false }} />
+        <Header title={stage === 'uploading' ? 'Uploading' : 'Analysing'} onBack={askToLeave} />
+        <Card style={styles.scanCard}>
+          <ScanningImage uri={imageUri} />
+        </Card>
+        <Text style={styles.stageText} accessibilityLiveRegion="polite">{STAGE_TEXT[stage as Exclude<Stage, 'idle'>]}</Text>
+        <Card style={styles.stepsCard}>
+          <Step state={stage === 'uploading' ? 'active' : 'done'} icon="cloud-upload-outline" label="Upload" />
+          <Step state={stage === 'analyzing' ? 'active' : 'waiting'} icon="sync-outline" label="AI analysis" />
+          <Step state="waiting" icon="clipboard-outline" label="Result" />
+        </Card>
+        <Button title="Cancel" variant="secondary" onPress={() => abort.current?.abort()} style={{ marginTop: SPACING.lg }} />
+        <Text style={[ui.disclaimer, { marginTop: SPACING.lg }]}>AI-assisted finding. Decision support only, not a diagnosis.</Text>
+      </Screen>
+    );
+  }
+
   return (
     <Screen edges={['top', 'bottom', 'left', 'right']} scrollRef={scrollRef}>
-      <Stack.Screen options={{ gestureEnabled: !busy }} />
-      <Header title="New scan" subtitle="Wrist X-ray · AI-assisted analysis" onBack={busy ? undefined : () => router.back()} />
+      <Stack.Screen options={{ gestureEnabled: true }} />
+      <Header title="New scan" subtitle="Wrist X-ray · AI-assisted analysis" onBack={() => router.back()} />
 
       {error ? <Banner kind="error" message={error} onDismiss={() => setError(null)} /> : null}
       {permissionDenied ? (
@@ -206,104 +233,137 @@ export default function NewScan() {
       ) : null}
       {permissionDenied ? <Button title="Open Settings" variant="secondary" onPress={() => Linking.openSettings()} style={{ marginBottom: SPACING.base }} /> : null}
 
-      <Card style={{ marginBottom: SPACING.base }}>
-        <Text style={[ui.h2, { marginBottom: SPACING.md }]}>1 · X-ray image</Text>
+      <Text style={styles.section} accessibilityRole="header">1 · X-ray image</Text>
+      <Card style={styles.groupCard}>
         {imageUri ? (
           <View>
-            <Image source={{ uri: imageUri }} style={styles.preview} contentFit="contain" accessibilityLabel="Selected X-ray" />
-            {!busy ? (
-              <View style={styles.pickRow}>
-                <Button title="Retake" variant="secondary" icon="camera-outline" onPress={() => pick('camera')} style={{ flex: 1 }} />
-                <Button title="Choose other" variant="secondary" icon="images-outline" onPress={() => pick('library')} style={{ flex: 1 }} />
-              </View>
-            ) : null}
+            <View style={styles.previewWell}>
+              <Image source={{ uri: imageUri }} style={styles.preview} contentFit="contain" accessibilityLabel="Selected X-ray" />
+            </View>
+            <View style={styles.pickRow}>
+              <Button title="Retake" variant="secondary" icon="camera-outline" onPress={() => pick('camera')} style={{ flex: 1, paddingHorizontal: SPACING.sm }} />
+              <Button title="Choose other" variant="secondary" icon="image-outline" onPress={() => pick('library')} style={{ flex: 1, paddingHorizontal: SPACING.sm }} />
+            </View>
           </View>
         ) : (
-          <View style={styles.pickRow}>
+          <View style={[styles.pickRow, { marginTop: 0 }]}>
             <PickTile icon="camera-outline" label="Take photo" onPress={() => pick('camera')} />
-            <PickTile icon="images-outline" label="Choose from gallery" onPress={() => pick('library')} />
+            <PickTile icon="image-outline" label="Choose from gallery" onPress={() => pick('library')} />
           </View>
         )}
-        <Text style={[ui.hint, { marginTop: SPACING.sm }]}>Use only anonymised images. JPEG or PNG, up to 20 MB.</Text>
       </Card>
+      <Text style={styles.note}>Use only anonymised images. JPEG or PNG, up to 20 MB.</Text>
 
-      <Card style={{ marginBottom: SPACING.lg }}>
-        <Text style={[ui.h2, { marginBottom: SPACING.md }]}>2 · Patient</Text>
-        <View style={styles.pickRow}>
-          <View style={{ flex: 1 }}>
-            <TextField label="Age (years)" placeholder="e.g. 8" keyboardType="number-pad" maxLength={2} value={years} onChangeText={(t) => setYears(t.replace(/\D/g, ''))} editable={!busy} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <TextField label="Months" placeholder="e.g. 6" keyboardType="number-pad" maxLength={2} value={months} onChangeText={(t) => setMonths(t.replace(/\D/g, ''))} editable={!busy} />
-          </View>
-        </View>
-        <Text style={ui.label}>Gender</Text>
-        <View style={styles.pickRow}>
-          {(['M', 'F'] as PatientGender[]).map((s) => (
-            <Pressable
-              key={s}
-              disabled={busy}
-              onPress={() => setGender(s)}
-              style={[styles.segment, gender === s && styles.segmentOn]}
-              accessibilityRole="radio"
-              accessibilityLabel={s === 'M' ? 'Male' : 'Female'}
-              accessibilityState={{ checked: gender === s }}>
-              <Ionicons name={gender === s ? 'radio-button-on' : 'radio-button-off'} size={18} color={gender === s ? COLORS.primaryBright : COLORS.textMuted} />
-              <Text style={[styles.segmentText, gender === s && { color: COLORS.textPrimary }]}>{s === 'M' ? 'Male' : 'Female'}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <Text style={[ui.hint, { marginTop: SPACING.sm }]}>
-          {runsBoneAge(mode) ? 'Age and gender are used by the bone age model.' : 'Age and gender are saved with the scan.'}
-        </Text>
-      </Card>
+      <Text style={styles.section} accessibilityRole="header">2 · Patient</Text>
+      <View style={styles.pickRow}>
+        <InlineNumberField label="Years" accessibilityLabel="Age in years" placeholder="Enter age" value={years} onChangeText={(t) => setYears(t.replace(/\D/g, ''))} />
+        <InlineNumberField label="Months" accessibilityLabel="Age, extra months" placeholder="0 to 11" value={months} onChangeText={(t) => setMonths(t.replace(/\D/g, ''))} />
+      </View>
+      <View style={styles.pickRow} accessibilityRole="radiogroup" accessibilityLabel="Gender">
+        {(['M', 'F'] as PatientGender[]).map((s) => (
+          <Pressable
+            key={s}
+            onPress={() => setGender(s)}
+            style={({ pressed }) => [styles.segment, gender === s && styles.segmentOn, pressed && gender !== s && { opacity: 0.8 }]}
+            accessibilityRole="radio"
+            accessibilityLabel={s === 'M' ? 'Male' : 'Female'}
+            accessibilityState={{ checked: gender === s }}>
+            <Text style={styles.segmentText}>{s === 'M' ? 'Male' : 'Female'}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Text style={styles.note}>
+        {runsBoneAge(mode) ? 'Age and gender are used by the bone age model.' : 'Age and gender are saved with the scan.'}
+      </Text>
 
-      <Card style={{ marginBottom: SPACING.lg }}>
-        <Text style={[ui.h2, { marginBottom: SPACING.md }]}>3 · AI analysis</Text>
-        <View style={{ gap: SPACING.sm }} accessibilityRole="radiogroup">
-          {SCAN_MODE_CHOICES.map((m) => (
-            <Pressable
-              key={m}
-              disabled={busy}
-              onPress={() => {
-                setMode(m);
-                // A different choice is a different scan, not a retry of the last one.
-                if (m !== mode) {
-                  scanId.current = null;
-                  setAttempted(false);
-                }
-              }}
-              style={[styles.mode, mode === m && styles.segmentOn]}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: mode === m, disabled: busy }}
-              accessibilityLabel={`${ANALYSIS_MODE_INFO[m].title}, ${ANALYSIS_MODE_INFO[m].model}`}>
-              <Ionicons name={MODE_ICON[m]} size={22} color={mode === m ? COLORS.primaryBright : COLORS.textMuted} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.modeTitle, mode === m && { color: COLORS.textPrimary }]}>{ANALYSIS_MODE_INFO[m].title}</Text>
-                <Text style={styles.modeText}>{ANALYSIS_MODE_INFO[m].model} · {ANALYSIS_MODE_INFO[m].description}</Text>
-              </View>
-              <Ionicons name={mode === m ? 'radio-button-on' : 'radio-button-off'} size={18} color={mode === m ? COLORS.primaryBright : COLORS.textMuted} />
-            </Pressable>
-          ))}
-        </View>
-      </Card>
+      <Text style={styles.section} accessibilityRole="header">3 · AI analysis</Text>
+      <View style={{ gap: SPACING.md, marginBottom: SPACING.xl }} accessibilityRole="radiogroup">
+        {SCAN_MODE_CHOICES.map((m) => (
+          <Pressable
+            key={m}
+            onPress={() => {
+              setMode(m);
+              // A different choice is a different scan, not a retry of the last one.
+              if (m !== mode) {
+                scanId.current = null;
+                setAttempted(false);
+              }
+            }}
+            style={({ pressed }) => [styles.mode, mode === m && styles.modeOn, pressed && mode !== m && { opacity: 0.85 }]}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: mode === m }}
+            accessibilityLabel={`${ANALYSIS_MODE_INFO[m].title}, ${ANALYSIS_MODE_INFO[m].model}`}
+            accessibilityHint={ANALYSIS_MODE_INFO[m].description}>
+            <Ionicons name={MODE_ICON[m]} size={24} color={COLORS.textPrimary} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.modeTitle}>{ANALYSIS_MODE_INFO[m].title}</Text>
+              <Text style={styles.modeText}>{ANALYSIS_MODE_INFO[m].model}</Text>
+              {mode === m ? <Text style={[styles.modeText, { marginTop: 4 }]}>{ANALYSIS_MODE_INFO[m].description}</Text> : null}
+            </View>
+            {mode === m ? (
+              <Ionicons name="checkmark-circle" size={26} color={COLORS.primary} style={styles.checkOn} />
+            ) : (
+              <View style={styles.radioOff} />
+            )}
+          </Pressable>
+        ))}
+      </View>
 
-      {busy ? (
-        <Card style={styles.progress}>
-          <Text style={[ui.h2, { textAlign: 'center' }]}>{stage === 'uploading' ? 'Uploading' : 'Analysing'}</Text>
-          <Text style={[ui.body, { textAlign: 'center' }]}>{STAGE_TEXT[stage as Exclude<Stage, 'idle'>]}</Text>
-          <View style={styles.steps}>
-            <Step done={stage === 'analyzing'} active={stage === 'uploading'} label="Upload" />
-            <View style={styles.stepLine} />
-            <Step done={false} active={stage === 'analyzing'} label="AI analysis" />
-          </View>
-          <Button title="Cancel" variant="ghost" onPress={() => abort.current?.abort()} />
-        </Card>
-      ) : (
-        <Button title={attempted ? 'Try again' : 'Analyse X-ray'} icon="sparkles-outline" onPress={analyze} />
-      )}
+      <Button title={attempted ? 'Try again' : 'Analyse X-ray'} onPress={analyze} arrow />
       <Text style={[ui.disclaimer, { marginTop: SPACING.lg }]}>AI-assisted finding. Decision support only, not a diagnosis.</Text>
     </Screen>
+  );
+}
+
+/** "Years" / "Months" box with the label inside on the left, as in the design. Digits only. */
+function InlineNumberField({ label, accessibilityLabel, placeholder, value, onChangeText }: {
+  label: string; accessibilityLabel: string; placeholder: string; value: string; onChangeText: (t: string) => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={[styles.inline, focused && { borderColor: COLORS.focusRing, borderWidth: 1.5 }]}>
+      <Text style={styles.inlineLabel}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={COLORS.textMuted}
+        selectionColor={COLORS.primaryBright}
+        keyboardType="number-pad"
+        maxLength={2}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={styles.inlineInput}
+        accessibilityLabel={accessibilityLabel}
+      />
+    </View>
+  );
+}
+
+/** The selected X-ray in a dark well, with a light line sweeping over it while the AI works. */
+function ScanningImage({ uri }: { uri: string | null }) {
+  const [height, setHeight] = useState(0);
+  const [sweep] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(sweep, { toValue: 1, duration: 1600, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(sweep, { toValue: 0, duration: 1600, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [sweep]);
+  return (
+    <View style={styles.scanWell} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
+      {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="contain" accessibilityLabel="X-ray being analysed" /> : null}
+      {height > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.scanLine, { transform: [{ translateY: sweep.interpolate({ inputRange: [0, 1], outputRange: [8, height - 10] }) }] }]}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -311,47 +371,74 @@ export default function NewScan() {
 function PickTile({ icon, label, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.tile, pressed && { backgroundColor: COLORS.surface }]} accessibilityRole="button" accessibilityLabel={label}>
-      <Ionicons name={icon} size={28} color={COLORS.primaryBright} />
+      <Ionicons name={icon} size={28} color={COLORS.textPrimary} />
       <Text style={styles.tileText}>{label}</Text>
     </Pressable>
   );
 }
 
-/** One dot of the Upload -> AI analysis progress indicator. */
-function Step({ done, active, label }: { done: boolean; active: boolean; label: string }) {
+/** One line of the Upload -> AI analysis -> Result progress list. */
+function Step({ state, icon, label }: { state: 'done' | 'active' | 'waiting'; icon: keyof typeof Ionicons.glyphMap; label: string }) {
+  const status = state === 'done' ? 'done' : state === 'active' ? 'in progress' : 'waiting';
   return (
-    <View style={{ alignItems: 'center', gap: 4 }}>
-      <Ionicons
-        name={done ? 'checkmark-circle' : active ? 'ellipse' : 'ellipse-outline'}
-        size={22}
-        color={done || active ? COLORS.primaryBright : COLORS.textMuted}
-      />
-      <Text style={[styles.segmentText, (done || active) && { color: COLORS.textPrimary }]}>{label}</Text>
+    <View style={styles.step} accessible accessibilityLabel={`${label}, ${status}`}>
+      <View style={[styles.stepCircle, state === 'done' && styles.stepDone]}>
+        {state === 'done' ? (
+          <Ionicons name="checkmark" size={20} color={COLORS.status.intact.text} />
+        ) : state === 'active' ? (
+          <ActivityIndicator size="small" color={COLORS.textPrimary} />
+        ) : (
+          <Ionicons name={icon} size={18} color={COLORS.textSecondary} />
+        )}
+      </View>
+      <Text style={[styles.stepText, state === 'waiting' && { color: COLORS.textSecondary }]}>{label}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  pickRow: { flexDirection: 'row', gap: SPACING.sm, marginTop: SPACING.sm },
+  section: { fontFamily: FONTS.semibold, fontSize: 15, color: COLORS.textPrimary, marginBottom: SPACING.sm },
+  note: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textSecondary, marginTop: SPACING.sm, marginBottom: SPACING.lg, lineHeight: 17 },
+  groupCard: { padding: SPACING.md, borderRadius: RADIUS.xl },
+  pickRow: { flexDirection: 'row', gap: SPACING.md, marginTop: SPACING.md },
   tile: {
-    flex: 1, minHeight: 120, borderRadius: RADIUS.xl, borderWidth: 1.5, borderStyle: 'dashed', borderColor: COLORS.primaryMutedBorder,
+    flex: 1, minHeight: 120, borderRadius: RADIUS.lg, borderWidth: 1.5, borderStyle: 'dashed', borderColor: COLORS.surfaceBorderHigh,
     backgroundColor: COLORS.surfaceLowest, alignItems: 'center', justifyContent: 'center', gap: SPACING.sm, padding: SPACING.md,
   },
   tileText: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.textPrimary, textAlign: 'center' },
-  preview: { width: '100%', height: 260, borderRadius: RADIUS.lg, backgroundColor: '#000' },
+  previewWell: { borderRadius: RADIUS.lg, overflow: 'hidden', backgroundColor: COLORS.imageWell },
+  preview: { width: '100%', height: 220 },
+  inline: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingLeft: SPACING.base,
+    borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.surfaceBorderHigh, backgroundColor: COLORS.surfaceLow,
+  },
+  inlineLabel: { fontFamily: FONTS.semibold, fontSize: 14, color: COLORS.textPrimary },
+  inlineInput: { flex: 1, minHeight: 50, paddingHorizontal: SPACING.md, textAlign: 'right', fontFamily: FONTS.regular, fontSize: 14, color: COLORS.textPrimary },
   segment: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48,
-    borderRadius: RADIUS.lg, borderWidth: 1.5, borderColor: COLORS.surfaceBorderHigh, backgroundColor: COLORS.surfaceLowest,
+    flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 50,
+    borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.surfaceBorderHigh, backgroundColor: COLORS.surfaceLow,
   },
-  segmentOn: { borderColor: COLORS.primaryBright, backgroundColor: COLORS.primaryMutedBg },
-  segmentText: { fontFamily: FONTS.medium, fontSize: 14, color: COLORS.textSecondary },
+  segmentOn: { borderColor: COLORS.primary, backgroundColor: COLORS.primary },
+  segmentText: { fontFamily: FONTS.semibold, fontSize: 15, color: COLORS.textPrimary },
   mode: {
-    flexDirection: 'row', alignItems: 'center', gap: SPACING.md, minHeight: 56, padding: SPACING.md,
-    borderRadius: RADIUS.lg, borderWidth: 1.5, borderColor: COLORS.surfaceBorderHigh, backgroundColor: COLORS.surfaceLowest,
+    flexDirection: 'row', alignItems: 'center', gap: SPACING.md, minHeight: 60, paddingVertical: SPACING.md, paddingHorizontal: SPACING.base,
+    borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.surfaceBorderHigh, backgroundColor: COLORS.surfaceLow,
   },
-  modeTitle: { fontFamily: FONTS.semibold, fontSize: 14, color: COLORS.textSecondary },
-  modeText: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textMuted, marginTop: 2 },
-  progress: { gap: SPACING.md, borderColor: COLORS.primaryMutedBorder },
-  steps: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: SPACING.md, marginVertical: SPACING.sm },
-  stepLine: { width: 60, height: 2, backgroundColor: COLORS.surfaceBorderHigh, marginBottom: 18 },
+  modeOn: { borderColor: COLORS.primaryBright, backgroundColor: 'rgba(2, 114, 234, 0.35)' },
+  modeTitle: { fontFamily: FONTS.semibold, fontSize: 15, color: COLORS.textPrimary },
+  modeText: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textSecondary, marginTop: 2 },
+  radioOff: { width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: COLORS.textPrimary },
+  checkOn: { backgroundColor: '#FFFFFF', borderRadius: 13, overflow: 'hidden' },
+  scanCard: { padding: SPACING.md },
+  scanWell: { width: '100%', height: 360, borderRadius: RADIUS.xl, overflow: 'hidden', backgroundColor: COLORS.imageWell },
+  scanLine: { position: 'absolute', left: 0, right: 0, top: 0, height: 2, backgroundColor: '#FFFFFF', opacity: 0.9 },
+  stageText: { fontFamily: FONTS.semibold, fontSize: 16, lineHeight: 24, color: COLORS.textPrimary, textAlign: 'center', marginVertical: SPACING.xl },
+  stepsCard: { gap: SPACING.base, paddingVertical: SPACING.lg },
+  step: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
+  stepCircle: {
+    width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: COLORS.surfaceBorderHigh,
+    backgroundColor: COLORS.surfaceLow, alignItems: 'center', justifyContent: 'center',
+  },
+  stepDone: { borderColor: COLORS.status.intact.border, backgroundColor: COLORS.status.intact.bg },
+  stepText: { fontFamily: FONTS.semibold, fontSize: 15, color: COLORS.textPrimary },
 });

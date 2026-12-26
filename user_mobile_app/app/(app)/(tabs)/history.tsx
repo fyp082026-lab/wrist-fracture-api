@@ -38,9 +38,9 @@ export default function History() {
   }, [items, filter, query]);
 
   return (
-    <Screen onRefresh={refresh} refreshing={refreshing}>
+    <Screen onRefresh={refresh} refreshing={refreshing} tabs>
       <Header title="History" subtitle={items ? (filter === 'all' && !query.trim() ? `${items.length} scan${items.length === 1 ? '' : 's'}` : `${shown.length} of ${items.length} scans`) : undefined} />
-      <TextField label="Search" icon="search-outline" placeholder="Patient code" value={query} onChangeText={setQuery} autoCapitalize="characters" />
+      <TextField label="Search by patient code" hideLabel icon="search-outline" placeholder="Patient code" value={query} onChangeText={setQuery} autoCapitalize="characters" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterBar} contentContainerStyle={styles.filters}>
         {FILTERS.map((f) => (
           <Pressable
@@ -50,7 +50,7 @@ export default function History() {
             accessibilityRole="button"
             accessibilityLabel={f.label}
             accessibilityState={{ selected: filter === f.key }}>
-            <Text style={[styles.filterText, filter === f.key && { color: COLORS.primaryBright }]}>{f.label}</Text>
+            <Text style={[styles.filterText, filter === f.key && { color: '#FFFFFF' }]}>{f.label}</Text>
           </Pressable>
         ))}
       </ScrollView>
@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
   // ovals (test report item 10). flexGrow 0 keeps the bar as tall as its chips.
   filterBar: { flexGrow: 0, flexShrink: 0 },
   filters: { gap: SPACING.sm, paddingBottom: SPACING.base, alignItems: 'center' },
-  filter: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: RADIUS.full, borderWidth: 1, borderColor: COLORS.surfaceBorderHigh, backgroundColor: COLORS.surfaceLow, minHeight: 36, justifyContent: 'center' },
-  filterOn: { borderColor: COLORS.primaryBright, backgroundColor: COLORS.primaryMutedBg },
-  filterText: { fontFamily: FONTS.medium, fontSize: 13, color: COLORS.textSecondary },
+  filter: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: RADIUS.full, borderWidth: 1, borderColor: COLORS.surfaceBorder, backgroundColor: COLORS.surfaceLow, minHeight: 36, justifyContent: 'center' },
+  filterOn: { borderColor: COLORS.primary, backgroundColor: COLORS.primary },
+  filterText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.textPrimary },
 });
