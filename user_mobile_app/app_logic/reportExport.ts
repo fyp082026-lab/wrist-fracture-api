@@ -1,26 +1,24 @@
 /**
  * Saves or shares the PDF report of one scan, in one tap from the result screen.
  *
- * FLOW: shareScanReport(record) -> the X-ray is loaded at a printable size and turned into
- *   a data URI -> report.ts buildReportHtml() -> expo-print makes the PDF -> the file is
- *   renamed (PediaFracture_<patient code>_<date>.pdf) -> the phone's share sheet opens,
- *   where the user can save it to Files / Drive or send it.
- * On the web there is no share sheet, so the browser's print dialog opens instead
- * (it offers "Save as PDF").
+ * FLOW: shareScanReport(record) -> the X-ray is loaded at a printable size as JPEG bytes
+ *   -> report.ts buildReportPdf() draws the PDF -> the bytes are written to
+ *   PediaFracture_<patient code>_<date>.pdf in the app's cache -> the file is checked
+ *   -> the phone's share sheet opens, where the user can save it to Files / Drive or send it.
+ * On the web the PDF is downloaded instead.
  */
 import { Platform } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
-import { buildReportHtml, reportFileName } from './report';
+import { buildReportPdf, reportFileName } from './report';
 import type { ScanRecord } from './records';
 
 /** Long edge of the X-ray in the report: sharp on paper, small enough to keep the PDF light. */
 const REPORT_IMAGE_EDGE_PX = 1400;
-/** A4 in PostScript points (expo-print's unit). */
-const A4 = { width: 595, height: 842 };
+/** A real one-page report is tens of kilobytes even without the X-ray; less means something broke. */
+const MIN_PDF_BYTES = 2000;
 
 /** Error with a message that is safe to show on the result screen. */
 export class ReportError extends Error {}
@@ -33,11 +31,19 @@ function release(ref: unknown) {
   }
 }
 
+/** base64 -> bytes (the image manipulator hands the JPEG back as base64). */
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
 /**
- * Loads the X-ray from its temporary link at report size and returns it as a JPEG data URI,
+ * Loads the X-ray from its temporary link at report size and returns JPEG bytes,
  * or null when there is no image or it cannot be loaded (the report then says so).
  */
-async function xrayDataUri(url: string | null): Promise<string | null> {
+async function xrayJpeg(url: string | null): Promise<Uint8Array | null> {
   if (!url) return null;
   let ref: unknown = null;
   let context: unknown = null;
@@ -50,7 +56,7 @@ async function xrayDataUri(url: string | null): Promise<string | null> {
     const image = await ctx.renderAsync();
     rendered = image;
     const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.85, base64: true });
-    return saved.base64 ? `data:image/jpeg;base64,${saved.base64}` : null;
+    return saved.base64 ? base64ToBytes(saved.base64) : null;
   } catch (err) {
     console.warn(`[report] X-ray could not be loaded for the report: ${(err as Error)?.message ?? err}`);
     return null;
@@ -62,47 +68,49 @@ async function xrayDataUri(url: string | null): Promise<string | null> {
 }
 
 /**
- * Makes the PDF report of a finished scan and opens the share sheet.
- * Returns 'shared' when the share sheet (or print dialog) was shown.
- * Throws ReportError with a readable message when the PDF cannot be made.
+ * Makes the PDF report of a finished scan and opens the share sheet (web: downloads it).
+ * Throws ReportError with a readable message when the PDF cannot be made or saved.
  */
-export async function shareScanReport(record: ScanRecord): Promise<'shared'> {
-  const html = buildReportHtml({
-    record,
-    imageDataUri: await xrayDataUri(record.imageUrl),
-    generatedAt: new Date(),
-  });
-
-  if (Platform.OS === 'web') {
-    await Print.printAsync({ html });
-    return 'shared';
-  }
-
-  let pdfUri: string;
+export async function shareScanReport(record: ScanRecord): Promise<void> {
+  let bytes: Uint8Array;
   try {
-    ({ uri: pdfUri } = await Print.printToFileAsync({ html, ...A4 }));
+    bytes = await buildReportPdf(record, await xrayJpeg(record.imageUrl));
   } catch (err) {
     console.warn(`[report] PDF failed: ${(err as Error)?.message ?? err}`);
     throw new ReportError('The PDF report could not be made. Please try again.');
   }
+  const name = reportFileName(record);
 
-  // Give the file a readable name; keep the printed one if renaming fails.
-  let shareUri = pdfUri;
+  if (Platform.OS === 'web') {
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return;
+  }
+
+  const file = new File(Paths.cache, name);
   try {
-    const named = new File(Paths.cache, reportFileName(record));
-    await new File(pdfUri).move(named, { overwrite: true });
-    shareUri = named.uri;
+    if (file.exists) file.delete();
+    file.create();
+    file.write(bytes);
   } catch (err) {
-    console.warn(`[report] rename failed, sharing as printed: ${(err as Error)?.message ?? err}`);
+    console.warn(`[report] saving the PDF failed: ${(err as Error)?.message ?? err}`);
+    throw new ReportError('The PDF report could not be saved on this phone. Please try again.');
+  }
+  // Never hand an empty file to the share sheet (the Dec 26 bug): check what was written.
+  if ((file.size ?? 0) < MIN_PDF_BYTES) {
+    throw new ReportError('The PDF report came out empty. Please try again.');
   }
 
   if (!(await Sharing.isAvailableAsync())) {
     throw new ReportError('Sharing is not available on this device, so the report could not be saved.');
   }
-  await Sharing.shareAsync(shareUri, {
+  await Sharing.shareAsync(file.uri, {
     mimeType: 'application/pdf',
     UTI: 'com.adobe.pdf',
     dialogTitle: 'Save or share the scan report',
   });
-  return 'shared';
 }
