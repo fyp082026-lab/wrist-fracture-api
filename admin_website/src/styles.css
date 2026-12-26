@@ -18,6 +18,7 @@
   --surface-high: rgba(134, 125, 119, 0.42);
   --surface-solid: #2f2e2d; /* panels that must stay readable over anything (sidebar, drawer) */
   --image-well: rgba(1, 12, 26, 0.85);
+  --card: rgba(42, 42, 44, 0.92); /* content cards: the glass colour, but opaque enough to hide the circles */
   --border: rgba(255, 255, 255, 0.10);
   --border-glass: rgba(255, 255, 255, 0.26);
   --border-high: rgba(255, 255, 255, 0.40);
@@ -71,7 +72,7 @@ body::before, body::after, #root::before {
   content: ''; position: fixed; border-radius: 50%; pointer-events: none; z-index: -1;
 }
 body::before { width: 560px; height: 560px; top: -240px; right: -180px; background: rgba(1, 57, 124, 0.60); }
-body::after { width: 520px; height: 520px; bottom: -220px; right: -160px; background: rgba(134, 125, 119, 0.55); }
+body::after { width: 340px; height: 340px; bottom: -190px; right: -150px; background: rgba(134, 125, 119, 0.55); }
 #root::before { width: 440px; height: 440px; top: 44%; left: -300px; background: rgba(89, 84, 82, 0.65); }
 
 button, input, select { font: inherit; color: inherit; }
@@ -106,7 +107,8 @@ code { background: var(--surface-lowest); border-radius: 6px; padding: 1px 5px; 
 
 /* Cards: frosted glass panels */
 .card {
-  background: var(--surface-low); border: 1px solid var(--border-glass); border-radius: var(--r-card); padding: 20px;
+  /* Nearly solid, so the background circles stay behind the cards and never tint the text. */
+  background: var(--card); border: 1px solid var(--border-glass); border-radius: var(--r-card); padding: 20px;
   /* No backdrop-filter: it would trap the fixed scan drawer inside the card (and the app draws no blur either). */
 }
 .card h2 { margin: 0 0 14px; font-size: 17px; font-weight: 600; }
@@ -251,7 +253,7 @@ tr.clickable:hover td:last-child { border-radius: 0 14px 14px 0; }
   .kv, .drawer-block .kv { grid-template-columns: 120px 1fr; }
   /* Smaller circles on narrow screens so they don't crowd the tables. */
   body::before { width: 300px; height: 300px; top: -140px; right: -120px; }
-  body::after { width: 280px; height: 280px; bottom: -130px; right: -110px; }
+  body::after { width: 220px; height: 220px; bottom: -120px; right: -100px; }
   #root::before { width: 240px; height: 240px; left: -170px; }
 }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }

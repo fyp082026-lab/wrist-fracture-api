@@ -99,7 +99,6 @@ function Overview({ card }: { card: ModelCard }) {
       <div className="toolbar" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
         <h2 style={{ margin: 0 }}>{card.architecture}</h2>
         <div className="toolbar">
-          <span className="pill pill-neutral">{card.module}</span>
           <span className="pill pill-good"><span aria-hidden>●</span>In use</span>
         </div>
       </div>
