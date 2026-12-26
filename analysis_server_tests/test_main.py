@@ -199,6 +199,24 @@ def test_stored_image_path_and_patient_come_from_the_database(monkeypatch):
     assert r.json()["chronological_age_formatted"].startswith("10y")
 
 
+def test_follow_up_scan_uses_the_age_saved_on_the_scan(monkeypatch):
+    """A follow-up scan reuses the patient row; the age at this scan is on the scan (migration 011)."""
+    c, db, _ = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 120, "gender": "F"})
+    db["scans"][0]["patient_age_months"] = 126
+    r = post_analyze(c, patient_gender="F")
+    assert r.status_code == 200, r.text
+    assert r.json()["chronological_age_formatted"] == "10y 6m"
+
+
+def test_scan_without_its_own_age_uses_the_patient_age(monkeypatch):
+    """Scans from older app builds have no age of their own: the patient's age is used, as before."""
+    c, db, _ = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 120, "gender": "F"})
+    db["scans"][0]["patient_age_months"] = None
+    r = post_analyze(c, patient_gender="F")
+    assert r.status_code == 200, r.text
+    assert r.json()["chronological_age_formatted"] == "10y 0m"
+
+
 def test_male_gender_reaches_the_model(monkeypatch):
     c, db, _ = fake_analysis_app(monkeypatch, patient={"id": "p1", "user_id": "u1", "age_months": 96, "gender": "M"})
     r = post_analyze(c, patient_gender="M")

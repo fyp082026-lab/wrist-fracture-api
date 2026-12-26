@@ -4,7 +4,9 @@
  * FLOW: useAuth() -> who is signed in (name, email, organisation);
  * useScans(50) -> the user's scans (app_logic/records.ts listScans) ->
  * summarize() -> the three counters; the 5 newest scans are listed with <ScanRow />.
- * "Start new scan" opens the scan form (scan/new.tsx); the avatar opens Profile.
+ * "Start new scan" opens the scan form (scan/new.tsx) for a new patient; "Follow-up scan"
+ * opens the patient list (follow-up/index.tsx) to scan an earlier patient again; the avatar
+ * opens Profile.
  */
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -50,7 +52,10 @@ export default function Home() {
           <Text style={styles.heroBody}>
             Upload a pediatric wrist X-ray for AI-assisted fracture detection and bone age estimation.
           </Text>
-          <Button title="Start new scan" size="small" onPress={() => router.push('/scan/new')} style={{ marginTop: SPACING.xs }} />
+          <View style={styles.heroActions}>
+            <Button title="Start new scan" size="small" onPress={() => router.push('/scan/new')} style={{ marginTop: 0 }} />
+            <Button title="Follow-up scan" size="small" variant="secondary" icon="git-compare-outline" onPress={() => router.push('/follow-up')} style={{ marginTop: 0 }} />
+          </View>
         </View>
         <BrandMark size={104} />
       </Card>
@@ -108,6 +113,7 @@ const styles = StyleSheet.create({
   avatarText: { fontFamily: FONTS.bold, fontSize: 18, color: COLORS.textPrimary },
   hero: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, marginBottom: SPACING.base },
   heroTitle: { fontFamily: FONTS.bold, fontSize: 24, lineHeight: 30, color: COLORS.textPrimary, letterSpacing: -0.3 },
+  heroActions: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm, marginTop: SPACING.xs },
   heroBody: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 19, color: COLORS.textPrimary },
   stats: { flexDirection: 'row', gap: SPACING.sm, marginBottom: SPACING.xl },
   stat: { flex: 1, backgroundColor: COLORS.surfaceLow, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.surfaceBorder, padding: SPACING.md, gap: 4 },

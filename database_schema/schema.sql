@@ -144,11 +144,16 @@ create table if not exists public.scans (
                 check (status in ('uploaded', 'analyzing', 'completed', 'failed')),
   analysis_mode text not null default 'both'
                 check (analysis_mode in ('fracture', 'bone_age', 'both', 'fusion')),
+  -- Age at the time of this scan (011). Null on older scans: use patients.age_months.
+  patient_age_months integer
+                constraint scans_patient_age_months_check
+                check (patient_age_months is null or patient_age_months between 1 and 240),
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now()
 );
 create index if not exists scans_user_created_idx on public.scans (user_id, created_at desc);
 create index if not exists scans_status_idx on public.scans (status);
+create index if not exists scans_patient_created_idx on public.scans (patient_id, created_at);
 
 -- -----------------------------------------------------------------------------
 -- 4. RESULTS (one per scan)

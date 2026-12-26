@@ -258,7 +258,7 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
     if not req.image_path.startswith(f"{user.id}/"):
         raise HTTPException(403, "Not your image")
     scan = (
-        supabase.table("scans").select("id, image_path, patient_id, status")
+        supabase.table("scans").select("id, image_path, patient_id, status, patient_age_months")
         .eq("id", req.scan_id).eq("user_id", user.id).execute()
     )
     if not scan.data:
@@ -276,6 +276,9 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
         raise HTTPException(422, "The patient's gender must be M or F")
     if req.gender != patient_row["gender"]:
         raise HTTPException(422, GENDER_MISMATCH_MESSAGE)
+    # Age at the time of this scan (follow-up scans reuse one patient row, migration 011).
+    # Scans from older app builds have none: use the patient's age, as before.
+    age_months = scan_row.get("patient_age_months") or patient_row["age_months"]
     image_path = scan_row["image_path"]  # the stored path, not the one in the request
     if not image_path or not image_path.startswith(f"{user.id}/"):
         raise HTTPException(403, "Not your image")
@@ -330,7 +333,7 @@ def analyze(req: AnalyzeRequest, user=Depends(verify_token)):
         # STEP 5 - shape the raw numbers: `payload` is saved to the database,
         # `response` is sent back to the mobile app.
         payload, response = build_result(
-            req.scan_id, raw_boxes, w, h, bone_age, patient_row["age_months"], req.analysis_mode,
+            req.scan_id, raw_boxes, w, h, bone_age, age_months, req.analysis_mode,
             model_version=getattr(inference, "MODEL_VERSION", None),
             image_warnings=image_warnings,
             box_types=box_types,

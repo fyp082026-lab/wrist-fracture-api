@@ -1,6 +1,7 @@
 /**
- * Layout of the signed-in part of the app: the three tabs plus the two scan
- * screens (scan/new = scan form, scan/[id] = result of one scan).
+ * Layout of the signed-in part of the app: the three tabs plus the scan screens
+ * (scan/new = scan form, scan/[id] = result of one scan) and the follow-up screens
+ * (follow-up = choose a patient, patient/[id] = that patient's scans compared).
  */
 import { Stack } from 'expo-router';
 import { COLORS } from '@/design_theme/theme';
@@ -15,6 +16,8 @@ export default function AppLayout() {
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="scan/new" options={{ animation: 'slide_from_bottom' }} />
       <Stack.Screen name="scan/[id]" />
+      <Stack.Screen name="follow-up/index" />
+      <Stack.Screen name="patient/[id]" />
     </Stack>
   );
 }
