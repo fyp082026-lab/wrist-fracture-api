@@ -1,7 +1,9 @@
 /**
  * Scan form ("New scan") — where a scan starts.
  *
- * FLOW: 1. pick() takes or chooses an X-ray and checks it (imageIntake.checkPickedAsset)
+ * FLOW: 1. pick() takes or chooses an X-ray and checks it (imageIntake.checkPickedAsset), then
+ *          runs the photo quality check (photoQualityRun.checkPickedPhoto: blur, glare, tilt and
+ *          two views side by side). Its issues are warnings: the user can retake or analyse anyway.
  *       2. the user enters age and gender, and chooses the AI model(s)
  *       3. analyze() validates the form and calls analysis.runAnalysisPipeline(),
  *          which uploads the image and asks the server to analyse it
@@ -20,6 +22,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { COLORS, FONTS, RADIUS, SPACING } from '@/design_theme/theme';
 import { Banner, Button, Card, Header, Screen, styles as ui } from '@/ui_components/ui';
 import { checkPickedAsset } from '@/app_logic/imageIntake';
+import { checkPickedPhoto } from '@/app_logic/photoQualityRun';
+import type { PhotoIssue, PhotoIssueKind } from '@/app_logic/photoQuality';
 import {
   AnalysisServiceError,
   MAX_PATIENT_AGE_MONTHS,
@@ -56,6 +60,17 @@ const MODE_ICON: Record<AnalysisMode, keyof typeof Ionicons.glyphMap> = {
   fusion: 'sparkles-outline',
 };
 
+// Icon beside each photo quality warning.
+const ISSUE_ICON: Record<PhotoIssueKind, keyof typeof Ionicons.glyphMap> = {
+  blur: 'eye-off-outline',
+  glare: 'sunny-outline',
+  tilt: 'refresh-outline',
+  wide: 'albums-outline',
+};
+
+/** State of the photo quality check for the chosen image. */
+type PhotoCheck = { state: 'idle' | 'checking' | 'done' | 'skipped'; issues: PhotoIssue[] };
+
 /** The existing patient of a follow-up scan, as shown on the form. */
 interface FollowUpPatient { id: string; code: string | null; gender: PatientGender; lastAgeMonths: number; lastScanAt: string; scanCount: number }
 
@@ -72,6 +87,9 @@ export default function NewScan() {
   const [stage, setStage] = useState<Stage>('idle');
   const [error, setError] = useState<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
+  const [photoCheck, setPhotoCheck] = useState<PhotoCheck>({ state: 'idle', issues: [] });
+  // Only the newest image's check may update the form.
+  const checkToken = useRef(0);
   // One id per attempt, reused by "Try again" so a retry never duplicates the scan.
   const scanId = useRef<string | null>(null);
   const [attempted, setAttempted] = useState(false);
@@ -175,6 +193,13 @@ export default function NewScan() {
       setImageUri(asset.uri);
       scanId.current = null; // new image → new scan
       setAttempted(false);
+      // Photo quality check (warnings only). A failed check just shows nothing.
+      const token = ++checkToken.current;
+      setPhotoCheck({ state: 'checking', issues: [] });
+      checkPickedPhoto(asset.uri, asset.width, asset.height).then((r) => {
+        if (!mounted.current || token !== checkToken.current) return;
+        setPhotoCheck(r ? { state: 'done', issues: r.issues } : { state: 'skipped', issues: [] });
+      });
     } catch (e) {
       setError(`Could not open the ${source === 'camera' ? 'camera' : 'photo library'}: ${(e as Error).message}`);
     }
@@ -283,6 +308,7 @@ export default function NewScan() {
             <View style={styles.previewWell}>
               <Image source={{ uri: imageUri }} style={styles.preview} contentFit="contain" accessibilityLabel="Selected X-ray" />
             </View>
+            <PhotoCheckView check={photoCheck} />
             <View style={styles.pickRow}>
               <Button title="Retake" variant="secondary" icon="camera-outline" onPress={() => pick('camera')} style={{ flex: 1, paddingHorizontal: SPACING.sm }} />
               <Button title="Choose other" variant="secondary" icon="image-outline" onPress={() => pick('library')} style={{ flex: 1, paddingHorizontal: SPACING.sm }} />
@@ -364,9 +390,43 @@ export default function NewScan() {
         ))}
       </View>
 
-      <Button title={attempted ? 'Try again' : 'Analyse X-ray'} onPress={analyze} arrow />
+      <Button title={attempted ? 'Try again' : photoCheck.issues.length ? 'Analyse anyway' : 'Analyse X-ray'} onPress={analyze} arrow />
       <Text style={[ui.disclaimer, { marginTop: SPACING.lg }]}>AI-assisted finding. Decision support only, not a diagnosis.</Text>
     </Screen>
+  );
+}
+
+/** Result of the photo quality check under the preview: a spinner, a short all-clear, or the warnings. */
+function PhotoCheckView({ check }: { check: PhotoCheck }) {
+  if (check.state === 'checking') {
+    return (
+      <View style={styles.checkRow} accessibilityLiveRegion="polite">
+        <ActivityIndicator size="small" color={COLORS.primaryBright} />
+        <Text style={styles.checkText}>Checking photo quality…</Text>
+      </View>
+    );
+  }
+  if (check.state !== 'done') return null;
+  if (check.issues.length === 0) {
+    return (
+      <View style={styles.checkRow} accessibilityLiveRegion="polite">
+        <Ionicons name="checkmark-circle-outline" size={18} color={COLORS.status.intact.text} />
+        <Text style={styles.checkText}>Photo looks good: sharp, no glare, not tilted.</Text>
+      </View>
+    );
+  }
+  const tone = COLORS.status.lowConfidence;
+  return (
+    <View style={[styles.checkBox, { backgroundColor: tone.bg, borderColor: tone.border }]} accessibilityRole="alert">
+      <Text style={[styles.checkTitle, { color: tone.text }]}>Photo check</Text>
+      {check.issues.map((i) => (
+        <View key={i.kind} style={styles.checkIssue}>
+          <Ionicons name={ISSUE_ICON[i.kind]} size={16} color={tone.text} style={{ marginTop: 1 }} />
+          <Text style={[styles.checkIssueText, { color: tone.text }]}>{i.message}</Text>
+        </View>
+      ))}
+      <Text style={[styles.checkHint, { color: tone.text }]}>You can retake it, or analyse it anyway.</Text>
+    </View>
   );
 }
 
@@ -462,6 +522,13 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceLowest, alignItems: 'center', justifyContent: 'center', gap: SPACING.sm, padding: SPACING.md,
   },
   tileText: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.textPrimary, textAlign: 'center' },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, marginTop: SPACING.md },
+  checkText: { fontFamily: FONTS.regular, fontSize: 13, color: COLORS.textSecondary, flex: 1 },
+  checkBox: { marginTop: SPACING.md, borderWidth: 1, borderRadius: RADIUS.lg, padding: SPACING.md, gap: SPACING.sm },
+  checkTitle: { fontFamily: FONTS.semibold, fontSize: 14 },
+  checkIssue: { flexDirection: 'row', gap: SPACING.sm, alignItems: 'flex-start' },
+  checkIssueText: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 18, flex: 1 },
+  checkHint: { fontFamily: FONTS.regular, fontSize: 12, opacity: 0.9 },
   previewWell: { borderRadius: RADIUS.lg, overflow: 'hidden', backgroundColor: COLORS.imageWell },
   preview: { width: '100%', height: 220 },
   inline: {
