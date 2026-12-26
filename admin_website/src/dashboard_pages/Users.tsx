@@ -44,9 +44,8 @@ export function Users() {
           {(['all', 'user', 'admin'] as Filter[]).map((f) => (
             <button
               key={f}
-              className="btn"
+              className="chip"
               aria-pressed={filter === f}
-              style={filter === f ? { borderColor: 'var(--primary-bright)', color: 'var(--primary-bright)' } : undefined}
               onClick={() => setFilter(f)}>
               {f === 'all' ? 'All' : f === 'user' ? 'Users' : 'Admins'}
               {accounts && <span className="muted num">{count(f)}</span>}

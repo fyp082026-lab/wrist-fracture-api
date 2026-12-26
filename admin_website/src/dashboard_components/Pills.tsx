@@ -4,12 +4,14 @@
  */
 import type { ScanStatus } from '../api';
 
-// Colour, icon and text for each scan status.
+// Colour, icon and text for each scan status. Colours match the app's status chips:
+// completed green, in progress (uploaded / analyzing) amber, failed neutral grey,
+// so red only ever means "fracture suggested".
 const STATUS: Record<ScanStatus, { cls: string; icon: string; label: string }> = {
   completed: { cls: 'pill-good', icon: '✓', label: 'Completed' },
-  analyzing: { cls: 'pill-info', icon: '◔', label: 'Analyzing' },
-  uploaded: { cls: 'pill-neutral', icon: '↑', label: 'Uploaded' },
-  failed: { cls: 'pill-bad', icon: '✕', label: 'Failed' },
+  analyzing: { cls: 'pill-warn', icon: '◔', label: 'Analyzing' },
+  uploaded: { cls: 'pill-warn', icon: '↑', label: 'Uploaded' },
+  failed: { cls: 'pill-neutral', icon: '✕', label: 'Failed' },
 };
 
 /** Badge for a scan's status. Used by Scans.tsx and ScanDrawer.tsx. */

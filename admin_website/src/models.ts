@@ -19,7 +19,6 @@ export interface Metric {
 export interface ModelCard {
   id: ModelId;
   name: string;
-  module: string;
   architecture: string;
   purpose: string;
   dataset: string;
@@ -36,7 +35,6 @@ export const MODELS: Record<ModelId, ModelCard> = {
   fracture: {
     id: 'fracture',
     name: 'Fracture detection',
-    module: 'Module B',
     architecture: 'YOLOv8m object detector',
     purpose: 'Finds possible fractures on a wrist X-ray and draws a box with a confidence score around each one.',
     dataset: 'GRAZPEDWRI-DX: pediatric wrist trauma X-rays from Graz, Austria, labelled with 9 classes. Only the "fracture" class is used by the app.',
@@ -89,7 +87,6 @@ export const MODELS: Record<ModelId, ModelCard> = {
   bone_age: {
     id: 'bone_age',
     name: 'Bone age',
-    module: 'Module C',
     architecture: 'EfficientNet-B3 regression (X-ray + gender)',
     purpose: 'Estimates skeletal age in months from the X-ray and the patient\'s gender. The patient\'s real age is only shown next to it for comparison.',
     dataset: 'RSNA Pediatric Bone Age: hand X-rays with expert bone-age labels, 15 to 228 months in the test set.',
@@ -141,7 +138,6 @@ export const MODELS: Record<ModelId, ModelCard> = {
   fusion: {
     id: 'fusion',
     name: 'Fusion AI (fracture type)',
-    module: 'Module D',
     architecture: 'EfficientNet-B0 crop classifier, with bone age and gender as extra inputs',
     purpose: 'For each fracture box, estimates the type: physeal (growth plate), metaphyseal or shaft. It is shown as an AI estimate only.',
     dataset: 'GRAZPEDWRI-DX: the fracture boxes of each X-ray, cropped with 15% padding and resized to 224 px. The type comes from the AO/OTA code of the radiograph (only X-rays with one fracture type are used).',
