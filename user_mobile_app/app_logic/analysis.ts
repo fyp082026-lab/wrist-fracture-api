@@ -85,6 +85,8 @@ export interface PatientInput {
   gender: PatientGender;
   /** Optional pseudonymous code; never a name. */
   code?: string;
+  /** Follow-up scan: the existing patient this scan belongs to. A new patient is made when absent. */
+  patientId?: string;
 }
 
 /** Everything runAnalysisPipeline() needs. Built by the scan form (new.tsx). */
@@ -329,7 +331,7 @@ async function ensureScanRecord(
 ): Promise<ScanRecord> {
   const { data: existing, error: readError } = await supabase
     .from('scans')
-    .select('status, image_path, analysis_mode, patients(age_months, gender, patient_code)')
+    .select('status, image_path, analysis_mode, patient_age_months, patients(age_months, gender, patient_code)')
     .eq('id', scanId)
     .maybeSingle();
   if (readError) throw dbFailure(readError, MESSAGES.recordFailed);
@@ -337,7 +339,8 @@ async function ensureScanRecord(
   // Case 1 - the scan already exists (a retry): reuse its stored patient values and mode.
   if (existing) {
     const p: any = Array.isArray(existing.patients) ? existing.patients[0] : existing.patients;
-    const stored = { ageMonths: p?.age_months, gender: p?.gender };
+    // The age saved on the scan (follow-ups, migration 011), else the patient's age.
+    const stored = { ageMonths: existing.patient_age_months ?? p?.age_months, gender: p?.gender };
     const problem = validatePatient(stored.ageMonths, stored.gender);
     if (problem) throw new AnalysisServiceError('invalid_input', problem);
     return {
@@ -358,16 +361,37 @@ async function ensureScanRecord(
   const problem = validatePatient(patient.ageMonths, patient.gender);
   if (problem) throw new AnalysisServiceError('invalid_input', problem);
 
-  const { data: patientRow, error: patientError } = await supabase
-    .from('patients')
-    .insert({
-      user_id: userId,
-      age_months: patient.ageMonths,
-      gender: patient.gender,
-    })
-    .select('id, patient_code')
-    .single();
-  if (patientError || !patientRow) throw dbFailure(patientError, MESSAGES.recordFailed);
+  // A follow-up scan reuses the patient row (RLS only returns the user's own patients);
+  // otherwise a new patient row is made, which gets the next patient code.
+  let patientRow: { id: string; patient_code: string | null };
+  const isFollowUp = Boolean(patient.patientId);
+  if (patient.patientId) {
+    const { data: found, error: findError } = await supabase
+      .from('patients')
+      .select('id, patient_code, gender')
+      .eq('id', patient.patientId)
+      .maybeSingle();
+    if (findError) throw dbFailure(findError, MESSAGES.recordFailed);
+    if (!found) {
+      throw new AnalysisServiceError('invalid_input', 'This patient was not found in your account. Choose the patient again.');
+    }
+    if (found.gender !== patient.gender) {
+      throw new AnalysisServiceError('invalid_input', "The gender does not match this patient's record.");
+    }
+    patientRow = { id: found.id, patient_code: found.patient_code };
+  } else {
+    const { data: created, error: patientError } = await supabase
+      .from('patients')
+      .insert({
+        user_id: userId,
+        age_months: patient.ageMonths,
+        gender: patient.gender,
+      })
+      .select('id, patient_code')
+      .single();
+    if (patientError || !created) throw dbFailure(patientError, MESSAGES.recordFailed);
+    patientRow = created;
+  }
 
   const imagePath = buildImagePath(userId, scanId);
   const { error: scanError } = await supabase.from('scans').insert({
@@ -377,10 +401,12 @@ async function ensureScanRecord(
     image_path: imagePath,
     status: 'uploaded',
     analysis_mode: mode,
+    // Age at this scan, so a later follow-up of the same patient keeps each scan's own age.
+    patient_age_months: patient.ageMonths,
   });
   if (scanError) {
-    // Best effort: do not leave an orphaned patient row behind.
-    await supabase.from('patients').delete().eq('id', patientRow.id);
+    // Best effort: do not leave an orphaned patient row behind (never delete a follow-up's patient).
+    if (!isFollowUp) await supabase.from('patients').delete().eq('id', patientRow.id);
     // 23505 = unique violation: a concurrent run already created this scan; reuse it.
     if ((scanError as { code?: string }).code === '23505') {
       return ensureScanRecord(userId, scanId, patient, mode);
@@ -388,7 +414,7 @@ async function ensureScanRecord(
     throw dbFailure(scanError, MESSAGES.recordFailed);
   }
 
-  return { status: 'uploaded', imagePath, patient: { ...patient, code: patientRow.patient_code }, mode };
+  return { status: 'uploaded', imagePath, patient: { ...patient, code: patientRow.patient_code ?? undefined }, mode };
 }
 
 /** Is the X-ray already in the storage bucket? Result goes to: ensureImageUploaded() (skip a second upload). */

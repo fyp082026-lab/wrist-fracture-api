@@ -7,6 +7,8 @@
  *   listScans()     -> scan_data_hooks/useScans.ts -> Home and History screens
  *   getScanRecord() -> result screen (app/(app)/scan/[id].tsx)
  *   summarize()     -> the counters on the Home screen
+ *   listPatients()  -> the follow-up list (app/(app)/follow-up/index.tsx)
+ *   getPatientScans() -> a patient's follow-up page (app/(app)/patient/[id].tsx)
  * Nothing here writes to the database.
  */
 import { supabase } from '@/app_logic/supabase';
@@ -22,6 +24,7 @@ import {
   toAnalysisMode,
   xrayWarningFrom,
 } from '@/app_logic/contract';
+import { summarizePatients, type PatientOverview, type PatientRowLite, type ScanRowLite } from '@/app_logic/followUp';
 
 const SIGNED_URL_SECONDS = 60 * 30;
 
@@ -97,12 +100,18 @@ export function effectiveStatus(
   return status as ScanStatus;
 }
 
+/** The patient as shown with one scan: the age is the age at that scan (follow-ups, migration 011). */
+function patientAtScan(p: PatientSummary | undefined, scanAge: number | null | undefined): PatientSummary | null {
+  if (!p) return null;
+  return scanAge != null ? { ...p, age_months: scanAge } : p;
+}
+
 /** The user's scans, newest first, each joined with its patient and short result.
  * Result goes to: useScans() -> Home and History screens. */
 export async function listScans(limit = 100): Promise<ScanListItem[]> {
   const { data: scans, error } = await supabase
     .from('scans')
-    .select('id, status, analysis_mode, created_at, image_path, patient_id')
+    .select('id, status, analysis_mode, created_at, image_path, patient_id, patient_age_months')
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) fail(error, 'Could not load your scans.');
@@ -125,7 +134,7 @@ export async function listScans(limit = 100): Promise<ScanListItem[]> {
     mode: toAnalysisMode(r.analysis_mode),
     created_at: r.created_at,
     image_path: r.image_path,
-    patient: r.patient_id ? patients.get(r.patient_id) ?? null : null,
+    patient: r.patient_id ? patientAtScan(patients.get(r.patient_id), r.patient_age_months) : null,
     result: (resultMap.get(r.id) as ScanListItem['result']) ?? null,
   }));
 }
@@ -135,7 +144,7 @@ export async function listScans(limit = 100): Promise<ScanListItem[]> {
 export async function getScanRecord(scanId: string): Promise<ScanRecord> {
   const { data: scan, error } = await supabase
     .from('scans')
-    .select('id, status, analysis_mode, created_at, image_path, patient_id')
+    .select('id, status, analysis_mode, created_at, image_path, patient_id, patient_age_months')
     .eq('id', scanId)
     .maybeSingle();
   if (error) fail(error, 'Could not load this scan.');
@@ -171,10 +180,78 @@ export async function getScanRecord(scanId: string): Promise<ScanRecord> {
     mode: toAnalysisMode(scan.analysis_mode),
     created_at: scan.created_at,
     image_path: scan.image_path,
-    patient: scan.patient_id ? patients.get(scan.patient_id) ?? null : null,
+    patient: scan.patient_id ? patientAtScan(patients.get(scan.patient_id), scan.patient_age_months) : null,
     result,
     resultUnreadable,
     imageUrl: signed.data?.signedUrl ?? null,
+  };
+}
+
+/** The user's patients that have at least one scan, most recently scanned first.
+ * Result goes to: the follow-up list (app/(app)/follow-up/index.tsx). */
+export async function listPatients(): Promise<PatientOverview[]> {
+  const [patients, scans] = await Promise.all([
+    supabase.from('patients').select('id, patient_code, gender, age_months'),
+    supabase.from('scans').select('id, patient_id, created_at, patient_age_months').order('created_at', { ascending: true }).limit(1000),
+  ]);
+  if (patients.error) fail(patients.error, 'Could not load your patients.');
+  if (scans.error) fail(scans.error, 'Could not load your scans.');
+  return summarizePatients((patients.data ?? []) as PatientRowLite[], (scans.data ?? []) as ScanRowLite[]);
+}
+
+/** One patient and all their scans, oldest first, each with its full result and a temporary
+ * image link. Result goes to: the patient's follow-up page (app/(app)/patient/[id].tsx). */
+export async function getPatientScans(patientId: string): Promise<{ patient: PatientSummary; scans: ScanRecord[] }> {
+  const { data: patient, error } = await supabase
+    .from('patients')
+    .select('id, patient_code, age_months, gender')
+    .eq('id', patientId)
+    .maybeSingle();
+  if (error) fail(error, 'Could not load this patient.');
+  if (!patient) throw new RecordsError('This patient was not found in your account.');
+
+  const { data: scans, error: scansError } = await supabase
+    .from('scans')
+    .select('id, status, analysis_mode, created_at, image_path, patient_id, patient_age_months')
+    .eq('patient_id', patientId)
+    .order('created_at', { ascending: true });
+  if (scansError) fail(scansError, 'Could not load this patient\'s scans.');
+  const rows = scans ?? [];
+  if (rows.length === 0) return { patient: patient as PatientSummary, scans: [] };
+
+  const [resultsRes, signed] = await Promise.all([
+    supabase.from('analysis_results').select('*').in('scan_id', rows.map((r) => r.id)),
+    supabase.storage.from(STORAGE_BUCKET).createSignedUrls(rows.map((r) => r.image_path), SIGNED_URL_SECONDS),
+  ]);
+  if (resultsRes.error) fail(resultsRes.error, 'Could not load the analysis results.');
+  const resultRows = new Map((resultsRes.data ?? []).map((r) => [r.scan_id as string, r]));
+  const urls = new Map((signed.data ?? []).map((u) => [u.path ?? '', u.signedUrl ?? null]));
+
+  return {
+    patient: patient as PatientSummary,
+    scans: rows.map((scan) => {
+      const row = resultRows.get(scan.id);
+      let result: AnalysisResultRow | null = null;
+      let resultUnreadable = false;
+      if (row) {
+        try {
+          result = parseAnalysisResultRow(row);
+        } catch {
+          resultUnreadable = true;
+        }
+      }
+      return {
+        id: scan.id,
+        status: effectiveStatus(scan.status, Boolean(row), scan.created_at),
+        mode: toAnalysisMode(scan.analysis_mode),
+        created_at: scan.created_at,
+        image_path: scan.image_path,
+        patient: patientAtScan(patient as PatientSummary, scan.patient_age_months),
+        result,
+        resultUnreadable,
+        imageUrl: urls.get(scan.image_path) ?? null,
+      };
+    }),
   };
 }
 

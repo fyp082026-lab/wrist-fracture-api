@@ -260,6 +260,16 @@ export default function ScanResult() {
         />
       ) : null}
 
+      {p ? (
+        <Button
+          title="Follow-up and compare"
+          variant="secondary"
+          icon="git-compare-outline"
+          onPress={() => router.push({ pathname: '/patient/[id]', params: { id: p.id } })}
+          style={{ marginBottom: SPACING.md }}
+        />
+      ) : null}
+
       <View style={styles.actions}>
         <Button title="Back to home" variant="secondary" icon="home-outline" onPress={() => router.replace('/home')} style={{ flex: 1, paddingHorizontal: SPACING.md }} />
         <Button title="New scan" onPress={() => router.replace('/scan/new')} arrow style={{ flex: 1, paddingRight: SPACING.xxxl }} />

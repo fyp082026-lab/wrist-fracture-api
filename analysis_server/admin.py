@@ -143,7 +143,7 @@ def build_admin_router(supabase, verify_token, get_role):
         # One page of scans, filtered by status / user / AI model, each joined with its
         # patient, owner email and result. Result goes to: the website's Scans page
         # (dashboard_pages/Scans.tsx).
-        q = supabase.table("scans").select("id, user_id, patient_id, status, analysis_mode, created_at", count="exact")
+        q = supabase.table("scans").select("id, user_id, patient_id, status, analysis_mode, created_at, patient_age_months", count="exact")
         if status:
             if status not in SCAN_STATUSES:
                 raise HTTPException(400, "Unknown status")
@@ -169,7 +169,8 @@ def build_admin_router(supabase, verify_token, get_role):
                 "status": "completed" if res_row else r["status"],
                 "user_email": emails.get(r["user_id"]),
                 "patient_code": p.get("patient_code"),
-                "patient_age_months": p.get("age_months"),
+                # Age at this scan (follow-ups, migration 011), else the patient's age.
+                "patient_age_months": r.get("patient_age_months") or p.get("age_months"),
                 "patient_gender": p.get("gender"),
                 "fracture_detected": res_row.get("fracture_detected"),
                 "confidence": res_row.get("confidence"),
@@ -187,7 +188,7 @@ def build_admin_router(supabase, verify_token, get_role):
         if model not in MODEL_MODES:
             raise HTTPException(404, "Unknown model")
         rows = _rows(
-            supabase.table("scans").select("id, patient_id, status")
+            supabase.table("scans").select("id, patient_id, status, patient_age_months")
             .in_("analysis_mode", MODEL_MODES[model]).limit(MAX_ROWS).execute()
         )
         # Numbers shared by both models: how many scans, finished, failed, still running.
@@ -231,7 +232,7 @@ def build_admin_router(supabase, verify_token, get_role):
             points = []
             for r in rows:
                 res = results.get(r["id"]) or {}
-                age = (patients.get(r.get("patient_id")) or {}).get("age_months")
+                age = r.get("patient_age_months") or (patients.get(r.get("patient_id")) or {}).get("age_months")
                 if res.get("bone_age_months") is not None and age is not None:
                     points.append({"actual_months": float(age), "bone_age_months": float(res["bone_age_months"])})
             gaps = [p["bone_age_months"] - p["actual_months"] for p in points]
@@ -265,9 +266,13 @@ def build_admin_router(supabase, verify_token, get_role):
                 image_url = signed.get("signedURL") or signed.get("signedUrl")
             except Exception:
                 image_url = None  # image missing (e.g. upload failed); show the rest
+        patient = patients_for([scan.get("patient_id")]).get(scan.get("patient_id"))
+        if patient and scan.get("patient_age_months"):
+            # Show the age at this scan (follow-ups reuse one patient row, migration 011).
+            patient = {**patient, "age_months": scan["patient_age_months"]}
         return {
             "scan": scan,
-            "patient": patients_for([scan.get("patient_id")]).get(scan.get("patient_id")),
+            "patient": patient,
             "result": result[0] if result else None,
             "user_email": email_of(scan["user_id"]),
             "image_url": image_url,

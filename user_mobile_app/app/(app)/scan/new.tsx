@@ -6,11 +6,14 @@
  *       3. analyze() validates the form and calls analysis.runAnalysisPipeline(),
  *          which uploads the image and asks the server to analyse it
  *       4. on success the app opens the result screen: scan/[id].tsx
+ *       Follow-up mode (opened from a patient's follow-up page with ?patientId=...): the scan is
+ *       added to that existing patient, the gender is taken from the patient and the age is
+ *       suggested from their last scan (followUp.suggestFollowUpAge); the user can change the age.
  *       Errors come back as AnalysisServiceError and are shown in the banner.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, BackHandler, Easing, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
@@ -24,7 +27,11 @@ import {
   runAnalysisPipeline,
   validatePatient,
 } from '@/app_logic/analysis';
+import { getPatientScans } from '@/app_logic/records';
+import { suggestFollowUpAge } from '@/app_logic/followUp';
+import { formatShortScanDate } from '@/app_logic/format';
 import {
+  formatAgeMonths,
   ANALYSIS_MODE_INFO,
   NEW_SCAN_DEFAULT_MODE,
   SCAN_MODE_CHOICES,
@@ -49,8 +56,14 @@ const MODE_ICON: Record<AnalysisMode, keyof typeof Ionicons.glyphMap> = {
   fusion: 'sparkles-outline',
 };
 
+/** The existing patient of a follow-up scan, as shown on the form. */
+interface FollowUpPatient { id: string; code: string | null; gender: PatientGender; lastAgeMonths: number; lastScanAt: string; scanCount: number }
+
 export default function NewScan() {
   const router = useRouter();
+  const { patientId } = useLocalSearchParams<{ patientId?: string }>();
+  const [followUp, setFollowUp] = useState<FollowUpPatient | null>(null);
+  const [followUpError, setFollowUpError] = useState<string | null>(null);
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [years, setYears] = useState('');
   const [months, setMonths] = useState('');
@@ -63,6 +76,27 @@ export default function NewScan() {
   const scanId = useRef<string | null>(null);
   const [attempted, setAttempted] = useState(false);
   const abort = useRef<AbortController | null>(null);
+
+  // Follow-up mode: load the patient once, then fill in the gender and the suggested age.
+  useEffect(() => {
+    if (!patientId) return;
+    let live = true;
+    getPatientScans(String(patientId)).then(
+      ({ patient, scans }) => {
+        if (!live) return;
+        const last = scans[scans.length - 1];
+        const lastAge = last?.patient?.age_months ?? patient.age_months;
+        const lastAt = last?.created_at ?? new Date().toISOString();
+        setFollowUp({ id: patient.id, code: patient.patient_code, gender: patient.gender, lastAgeMonths: lastAge, lastScanAt: lastAt, scanCount: scans.length });
+        setGender(patient.gender);
+        const age = suggestFollowUpAge(lastAge, lastAt);
+        setYears(String(Math.floor(age / 12)));
+        setMonths(String(age % 12));
+      },
+      (e: Error) => live && setFollowUpError(e.message)
+    );
+    return () => { live = false; };
+  }, [patientId]);
 
   const busy = stage !== 'idle';
   // The error banner sits at the top of the form while Analyse is at the bottom, so bring the
@@ -153,6 +187,10 @@ export default function NewScan() {
       setError('Choose or take a wrist X-ray first.');
       return;
     }
+    if (patientId && !followUp) {
+      setError(followUpError ?? 'The patient is still loading. Please wait a moment.');
+      return;
+    }
     if ((parseInt(months || '0', 10) || 0) > 11) {
       setError('Months must be between 0 and 11.');
       return;
@@ -178,7 +216,7 @@ export default function NewScan() {
       const result = await runAnalysisPipeline({
         scanId: scanId.current,
         imageUri,
-        patient: { ageMonths, gender: gender! },
+        patient: { ageMonths, gender: gender!, patientId: followUp?.id },
         mode,
         onProgress: (s) => setStage(s),
         signal: abort.current.signal,
@@ -225,7 +263,12 @@ export default function NewScan() {
   return (
     <Screen edges={['top', 'bottom', 'left', 'right']} scrollRef={scrollRef}>
       <Stack.Screen options={{ gestureEnabled: true }} />
-      <Header title="New scan" subtitle="Wrist X-ray · AI-assisted analysis" onBack={() => router.back()} />
+      <Header
+        title={patientId ? 'Follow-up scan' : 'New scan'}
+        subtitle={patientId ? `${followUp?.code ?? 'Patient'} · same patient` : 'Wrist X-ray · AI-assisted analysis'}
+        onBack={() => router.back()}
+      />
+      {followUpError ? <Banner kind="error" message={`Could not load the patient: ${followUpError}`} /> : null}
 
       {error ? <Banner kind="error" message={error} onDismiss={() => setError(null)} /> : null}
       {permissionDenied ? (
@@ -255,10 +298,19 @@ export default function NewScan() {
       <Text style={styles.note}>Use only anonymised images. JPEG or PNG, up to 20 MB.</Text>
 
       <Text style={styles.section} accessibilityRole="header">2 · Patient</Text>
+      {followUp ? (
+        <Card style={styles.followCard}>
+          <Text style={styles.modeTitle}>{followUp.code || 'Patient'} · {followUp.gender === 'F' ? 'Female' : 'Male'}</Text>
+          <Text style={styles.modeText}>
+            {`${followUp.scanCount} earlier scan${followUp.scanCount === 1 ? '' : 's'} · last ${formatShortScanDate(Date.parse(followUp.lastScanAt))} at ${formatAgeMonths(followUp.lastAgeMonths)}`}
+          </Text>
+        </Card>
+      ) : null}
       <View style={styles.pickRow}>
         <InlineNumberField label="Years" accessibilityLabel="Age in years" placeholder="Enter age" value={years} onChangeText={(t) => setYears(t.replace(/\D/g, ''))} />
         <InlineNumberField label="Months" accessibilityLabel="Age, extra months" placeholder="0 to 11" value={months} onChangeText={(t) => setMonths(t.replace(/\D/g, ''))} />
       </View>
+      {followUp ? null : (
       <View style={styles.pickRow} accessibilityRole="radiogroup" accessibilityLabel="Gender">
         {(['M', 'F'] as PatientGender[]).map((s) => (
           <Pressable
@@ -272,8 +324,11 @@ export default function NewScan() {
           </Pressable>
         ))}
       </View>
+      )}
       <Text style={styles.note}>
-        {runsBoneAge(mode) ? 'Age and gender are used by the bone age model.' : 'Age and gender are saved with the scan.'}
+        {followUp
+          ? 'The age is suggested from the last scan; change it if needed. The gender comes from the patient record.'
+          : runsBoneAge(mode) ? 'Age and gender are used by the bone age model.' : 'Age and gender are saved with the scan.'}
       </Text>
 
       <Text style={styles.section} accessibilityRole="header">3 · AI analysis</Text>
@@ -400,6 +455,7 @@ const styles = StyleSheet.create({
   section: { fontFamily: FONTS.semibold, fontSize: 15, color: COLORS.textPrimary, marginBottom: SPACING.sm },
   note: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textSecondary, marginTop: SPACING.sm, marginBottom: SPACING.lg, lineHeight: 17 },
   groupCard: { padding: SPACING.md, borderRadius: RADIUS.xl },
+  followCard: { padding: SPACING.md, borderRadius: RADIUS.xl, gap: 2 },
   pickRow: { flexDirection: 'row', gap: SPACING.md, marginTop: SPACING.md },
   tile: {
     flex: 1, minHeight: 120, borderRadius: RADIUS.lg, borderWidth: 1.5, borderStyle: 'dashed', borderColor: COLORS.surfaceBorderHigh,
