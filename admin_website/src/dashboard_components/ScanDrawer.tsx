@@ -72,36 +72,42 @@ export function ScanDrawer({ scanId, onClose }: { scanId: string; onClose: () =>
               <dt>Status</dt><dd><StatusPill status={detail.scan.status} /></dd>
               <dt>Analysis</dt><dd>{MODE_LABEL[mode]}</dd>
             </dl>
-            <h3 className="drawer-section">Fracture detection · YOLOv8</h3>
-            {runsFracture(mode) ? (
+            <section className="drawer-block">
+              <h3 className="drawer-section">Fracture detection · YOLOv8</h3>
+              {runsFracture(mode) ? (
+                <dl className="kv">
+                  <dt>AI-assisted finding</dt><dd><FindingPill fracture={r?.fracture_detected ?? null} confidence={r?.confidence ?? null} /></dd>
+                  {r?.fracture_detected === true ? (
+                    <>
+                      <dt>Fracture type (Fusion AI estimate)</dt>
+                      <dd>{r.fracture_type ? FRACTURE_TYPE_NAMES[r.fracture_type] : 'Not available for this scan'}</dd>
+                    </>
+                  ) : null}
+                  <dt>Regions found</dt><dd className="num">{r ? (r.detections ?? []).length : 'Not available'}</dd>
+                  <dt>Top confidence</dt><dd className="num">{r?.confidence != null ? `${Math.round(r.confidence * 100)}%` : 'Not available'}</dd>
+                </dl>
+              ) : <p className="muted">Not run for this scan.</p>}
+            </section>
+            <section className="drawer-block">
+              <h3 className="drawer-section">Bone age · EfficientNet-B3</h3>
+              {runsBoneAge(mode) ? (
+                <dl className="kv">
+                  <dt>Estimated bone age</dt><dd className="num">{formatMonths(r?.bone_age_months)}</dd>
+                  <dt>Actual age</dt><dd className="num">{formatMonths(detail.patient?.age_months)}</dd>
+                </dl>
+              ) : <p className="muted">Not run for this scan.</p>}
+            </section>
+            <section className="drawer-block">
+              <h3 className="drawer-section">Patient and scan</h3>
               <dl className="kv">
-                <dt>AI-assisted finding</dt><dd><FindingPill fracture={r?.fracture_detected ?? null} confidence={r?.confidence ?? null} /></dd>
-                {r?.fracture_detected === true ? (
-                  <>
-                    <dt>Fracture type (Fusion AI estimate)</dt>
-                    <dd>{r.fracture_type ? FRACTURE_TYPE_NAMES[r.fracture_type] : 'Not available for this scan'}</dd>
-                  </>
-                ) : null}
-                <dt>Regions found</dt><dd className="num">{r ? (r.detections ?? []).length : 'Not available'}</dd>
-                <dt>Top confidence</dt><dd className="num">{r?.confidence != null ? `${Math.round(r.confidence * 100)}%` : 'Not available'}</dd>
+                <dt>Patient code</dt><dd>{detail.patient?.patient_code || 'None'}</dd>
+                <dt>Patient age</dt><dd className="num">{formatMonths(detail.patient?.age_months)}</dd>
+                <dt>Gender</dt><dd>{detail.patient?.gender === 'F' ? 'Female' : detail.patient?.gender === 'M' ? 'Male' : 'Unknown'}</dd>
+                <dt>User</dt><dd>{detail.user_email ?? 'Unknown'}</dd>
+                <dt>Created</dt><dd>{formatDate(detail.scan.created_at)}</dd>
+                <dt>Scan ID</dt><dd className="num muted" style={{ wordBreak: 'break-all' }}>{detail.scan.id}</dd>
               </dl>
-            ) : <p className="muted">Not run for this scan.</p>}
-            <h3 className="drawer-section">Bone age · EfficientNet-B3</h3>
-            {runsBoneAge(mode) ? (
-              <dl className="kv">
-                <dt>Estimated bone age</dt><dd className="num">{formatMonths(r?.bone_age_months)}</dd>
-                <dt>Actual age</dt><dd className="num">{formatMonths(detail.patient?.age_months)}</dd>
-              </dl>
-            ) : <p className="muted">Not run for this scan.</p>}
-            <h3 className="drawer-section">Patient and scan</h3>
-            <dl className="kv">
-              <dt>Patient code</dt><dd>{detail.patient?.patient_code || 'None'}</dd>
-              <dt>Patient age</dt><dd className="num">{formatMonths(detail.patient?.age_months)}</dd>
-              <dt>Gender</dt><dd>{detail.patient?.gender === 'F' ? 'Female' : detail.patient?.gender === 'M' ? 'Male' : 'Unknown'}</dd>
-              <dt>User</dt><dd>{detail.user_email ?? 'Unknown'}</dd>
-              <dt>Created</dt><dd>{formatDate(detail.scan.created_at)}</dd>
-              <dt>Scan ID</dt><dd className="num muted" style={{ wordBreak: 'break-all' }}>{detail.scan.id}</dd>
-            </dl>
+            </section>
             <p className="disclaimer">{r?.clinical_disclaimer || DEFAULT_DISCLAIMER}</p>
           </>
         )}

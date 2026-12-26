@@ -15,6 +15,7 @@ import { Scans, type ScanFilter } from './dashboard_pages/Scans';
 import { AiModel } from './dashboard_pages/AiModel';
 import { MODELS, MODEL_ORDER, type ModelId } from './models';
 import { useScanChanges } from './liveUpdates';
+import brandMark from './assets/brand-mark.jpg';
 
 /** Root component, mounted by main.tsx. Holds the session and the admin-check state
  * and passes them down to the screen it chooses. */
@@ -219,9 +220,9 @@ function Login({ denied, expired, idle }: { denied: boolean; expired: boolean; i
   return (
     <div className="login-wrap">
       <form className="card login-card" onSubmit={submit}>
-        <div className="brand" style={{ padding: '0 0 18px' }}>
-          <div className="brand-mark">+</div>
-          <div>PediaFracture AI<small>Admin console</small></div>
+        <div className="login-brand">
+          <img className="brand-mark" src={brandMark} alt="" />
+          <div><strong>PediaFracture AI</strong><small>Admin console</small></div>
         </div>
         <h1>Administrator sign in</h1>
         <p>For administrators only. Users sign in with the mobile app.</p>
@@ -348,7 +349,7 @@ function Dashboard({ email, onIdle }: { email: string; onIdle: () => void }) {
     <div className="shell">
       <nav className="sidebar" aria-label="Main">
         <div className="brand">
-          <div className="brand-mark">+</div>
+          <img className="brand-mark" src={brandMark} alt="" />
           <div>PediaFracture<small>Admin console</small></div>
         </div>
         {(['users', 'scans'] as Page[]).map((p) => (
