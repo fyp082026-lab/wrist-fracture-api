@@ -195,6 +195,23 @@ create table if not exists public.detections (
 );
 
 -- -----------------------------------------------------------------------------
+-- 5b. SCAN FEEDBACK (admin right/wrong review of the AI finding; migration 012)
+-- Written and read only by the analysis server's admin API (service role).
+-- -----------------------------------------------------------------------------
+create table if not exists public.scan_feedback (
+  scan_id              uuid primary key references public.scans (id) on delete cascade,
+  verdict              text not null check (verdict in ('correct', 'false_alarm', 'missed', 'wrong_place')),
+  type_correct         boolean,
+  note                 text check (note is null or char_length(note) <= 500),
+  ai_fracture_detected boolean,
+  ai_confidence        real,
+  ai_fracture_type     text,
+  reviewed_by          uuid references auth.users (id) on delete set null,
+  reviewed_at          timestamptz not null default now()
+);
+create index if not exists scan_feedback_reviewed_at_idx on public.scan_feedback (reviewed_at desc);
+
+-- -----------------------------------------------------------------------------
 -- 6. ROW LEVEL SECURITY (ownership only)
 -- -----------------------------------------------------------------------------
 alter table public.profiles         enable row level security;
@@ -202,6 +219,8 @@ alter table public.patients         enable row level security;
 alter table public.scans            enable row level security;
 alter table public.analysis_results enable row level security;
 alter table public.detections       enable row level security;
+alter table public.scan_feedback    enable row level security; -- no policies: server only
+revoke all on public.scan_feedback from anon, authenticated;
 
 create policy "Users can view own profile" on public.profiles
   for select to authenticated using (id = auth.uid());

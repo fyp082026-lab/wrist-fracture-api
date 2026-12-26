@@ -4,14 +4,20 @@
  * FLOW: Scans.tsx passes the clicked scan's id -> api.scan(id) asks the server
  * (GET /admin/api/scans/{id}) -> the X-ray with fracture boxes, both AI results
  * and the patient details are shown here. onClose tells Scans.tsx to hide it.
+ * <ReviewBlock /> lets the admin mark the fracture finding right or wrong:
+ * api.saveFeedback / api.clearFeedback (POST/DELETE /admin/api/scans/{id}/feedback) ->
+ * onReviewed tells Scans.tsx to reload its table so the Review column updates.
  */
 import { useEffect, useState } from 'react';
-import { FRACTURE_TYPE_NAMES, MODE_LABEL, api, formatDate, formatMonths, runsBoneAge, runsFracture, type ScanDetail } from '../api';
-import { FindingPill, StatusPill } from './Pills';
+import {
+  FRACTURE_TYPE_NAMES, MODE_LABEL, VERDICT_LABEL, api, formatDate, formatMonths, runsBoneAge, runsFracture, verdictsFor,
+  type Feedback, type ScanDetail, type Verdict,
+} from '../api';
+import { FindingPill, ReviewPill, StatusPill } from './Pills';
 
 const DEFAULT_DISCLAIMER = 'AI-assisted finding. Decision support only, not a diagnosis.';
 
-export function ScanDrawer({ scanId, onClose }: { scanId: string; onClose: () => void }) {
+export function ScanDrawer({ scanId, onClose, onReviewed }: { scanId: string; onClose: () => void; onReviewed?: () => void }) {
   const [detail, setDetail] = useState<ScanDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,6 +94,19 @@ export function ScanDrawer({ scanId, onClose }: { scanId: string; onClose: () =>
                 </dl>
               ) : <p className="muted">Not run for this scan.</p>}
             </section>
+            {runsFracture(mode) && r && r.fracture_detected != null ? (
+              <ReviewBlock
+                key={scanId}
+                scanId={scanId}
+                fractureSuggested={r.fracture_detected}
+                fractureType={r.fracture_type ?? null}
+                saved={detail.feedback}
+                onSaved={(f) => {
+                  setDetail({ ...detail, feedback: f });
+                  onReviewed?.();
+                }}
+              />
+            ) : null}
             <section className="drawer-block">
               <h3 className="drawer-section">Bone age · EfficientNet-B3</h3>
               {runsBoneAge(mode) ? (
@@ -113,5 +132,122 @@ export function ScanDrawer({ scanId, onClose }: { scanId: string; onClose: () =>
         )}
       </aside>
     </>
+  );
+}
+
+// What each answer means, shown under the buttons so admins pick the same way.
+const VERDICT_HELP: Record<Verdict, string> = {
+  correct: 'The AI got it right.',
+  false_alarm: 'There is no fracture on this X-ray.',
+  missed: 'There is a fracture the AI did not find.',
+  wrong_place: 'There is a fracture, but the boxes are not on it.',
+};
+
+/**
+ * "Was the AI right?" — the admin's review of this scan's fracture finding. Shows the saved review
+ * with Edit and Clear, or the answer buttons, the fracture type question (Fusion AI scans) and a note.
+ */
+function ReviewBlock({ scanId, fractureSuggested, fractureType, saved, onSaved }: {
+  scanId: string;
+  fractureSuggested: boolean;
+  fractureType: string | null;
+  saved: Feedback | null;
+  onSaved: (f: Feedback | null) => void;
+}) {
+  const [editing, setEditing] = useState(!saved);
+  const [verdict, setVerdict] = useState<Verdict | null>(saved?.verdict ?? null);
+  const [typeCorrect, setTypeCorrect] = useState<boolean | null>(saved?.type_correct ?? null);
+  const [note, setNote] = useState(saved?.note ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const askType = !!fractureType && (verdict === 'correct' || verdict === 'wrong_place');
+
+  const save = async () => {
+    if (!verdict) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { feedback } = await api.saveFeedback(scanId, { verdict, type_correct: askType ? typeCorrect : null, note: note.trim() || null });
+      onSaved(feedback);
+      setEditing(false);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clear = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.clearFeedback(scanId);
+      onSaved(null);
+      setVerdict(null);
+      setTypeCorrect(null);
+      setNote('');
+      setEditing(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="drawer-block review-block">
+      <h3 className="drawer-section">Admin review</h3>
+      {error && <div className="banner banner-error">{error}</div>}
+      {saved && !editing ? (
+        <>
+          <dl className="kv">
+            <dt>Was the AI right?</dt><dd><ReviewPill verdict={saved.verdict} /></dd>
+            {saved.type_correct != null ? (<><dt>Fracture type</dt><dd>{saved.type_correct ? 'Right' : 'Wrong'}</dd></>) : null}
+            {saved.note ? (<><dt>Note</dt><dd className="review-note">{saved.note}</dd></>) : null}
+            <dt>Reviewed</dt><dd>{saved.reviewed_by_email ?? 'An admin'} · {formatDate(saved.reviewed_at)}</dd>
+          </dl>
+          <div className="toolbar review-actions">
+            <button className="btn" onClick={() => setEditing(true)} disabled={busy}>Edit review</button>
+            <button className="btn" onClick={clear} disabled={busy}>Clear review</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="review-q">
+            Was the AI right? It suggested {fractureSuggested ? 'a fracture' : 'no fracture'}.
+          </p>
+          <div className="toolbar" role="group" aria-label="Was the AI right?">
+            {verdictsFor(fractureSuggested).map((v) => (
+              <button key={v} className="chip" aria-pressed={verdict === v} onClick={() => setVerdict(v)}>{VERDICT_LABEL[v]}</button>
+            ))}
+          </div>
+          {verdict ? <p className="muted review-help">{VERDICT_HELP[verdict]}</p> : null}
+          {askType ? (
+            <>
+              <p className="review-q">Was the fracture type right? The AI said {FRACTURE_TYPE_NAMES[fractureType as keyof typeof FRACTURE_TYPE_NAMES] ?? fractureType}.</p>
+              <div className="toolbar" role="group" aria-label="Was the fracture type right?">
+                {([[true, 'Yes'], [false, 'No'], [null, 'Not sure']] as const).map(([v, label]) => (
+                  <button key={label} className="chip" aria-pressed={typeCorrect === v} onClick={() => setTypeCorrect(v)}>{label}</button>
+                ))}
+              </div>
+            </>
+          ) : null}
+          <label className="review-q" htmlFor={`note-${scanId}`}>Note (optional)</label>
+          <textarea
+            id={`note-${scanId}`}
+            className="textarea"
+            maxLength={500}
+            rows={2}
+            value={note}
+            placeholder="For example: the break is in the distal radius"
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <div className="toolbar review-actions">
+            <button className="btn btn-primary" onClick={save} disabled={!verdict || busy}>{busy ? 'Saving…' : 'Save review'}</button>
+            {saved ? <button className="btn" onClick={() => setEditing(false)} disabled={busy}>Cancel</button> : null}
+          </div>
+        </>
+      )}
+    </section>
   );
 }

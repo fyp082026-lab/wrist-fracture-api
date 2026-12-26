@@ -281,3 +281,17 @@ tr.clickable:hover td:last-child { border-radius: 0 14px 14px 0; }
   .model-notes { grid-template-columns: 1fr; }
   .model-breakdown li { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* Admin review (scan drawer, Scans filter) */
+.review-q { margin: 10px 0 6px; font-weight: 600; display: block; }
+.review-help { margin: 6px 0 4px; font-size: 13px; }
+.review-actions { margin-top: 12px; }
+.review-note { white-space: pre-wrap; }
+.review-filter { margin: -4px 0 12px; gap: 6px; }
+.review-line { margin-top: 6px; font-size: 13px; }
+.textarea {
+  width: 100%; box-sizing: border-box; resize: vertical; min-height: 60px; padding: 10px 12px;
+  border-radius: 14px; border: 1px solid var(--border-glass); background: var(--surface-lowest);
+  color: inherit; font: inherit; font-size: 14px;
+}
+.textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }

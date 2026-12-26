@@ -61,7 +61,40 @@ export interface ScanRow {
   fracture_detected: boolean | null;
   confidence: number | null;
   bone_age_months: number | null;
+  /** The admin review of the fracture finding, if any (migration 012). */
+  review_verdict: Verdict | null;
 }
+
+/** An admin's answer about a fracture finding. */
+export type Verdict = 'correct' | 'false_alarm' | 'missed' | 'wrong_place';
+/** Short name of each answer, for pills and counts. */
+export const VERDICT_LABEL: Record<Verdict, string> = {
+  correct: 'Right',
+  false_alarm: 'False alarm',
+  missed: 'Missed fracture',
+  wrong_place: 'Wrong place',
+};
+/** The answers that fit what the AI said: a suggested fracture can be right, a false alarm or in the
+ * wrong place; "no fracture" can be right or a missed fracture. Same rule as the server. */
+export const verdictsFor = (fractureSuggested: boolean): Verdict[] =>
+  fractureSuggested ? ['correct', 'false_alarm', 'wrong_place'] : ['correct', 'missed'];
+
+/** A saved review, as sent by the server. */
+export interface Feedback {
+  scan_id: string;
+  verdict: Verdict;
+  type_correct: boolean | null;
+  note: string | null;
+  ai_fracture_detected: boolean | null;
+  ai_confidence: number | null;
+  ai_fracture_type: string | null;
+  reviewed_by: string | null;
+  reviewed_by_email: string | null;
+  reviewed_at: string;
+}
+
+/** Review filter of the Scans table. */
+export type ReviewFilter = 'unreviewed' | 'reviewed' | 'wrong';
 
 /** One fracture box (corners as fractions of the image). Drawn by ScanDrawer.tsx. */
 export interface Detection {
@@ -100,6 +133,24 @@ export interface ScanDetail {
   } | null;
   user_email: string | null;
   image_url: string | null;
+  feedback: Feedback | null;
+}
+
+/** Admin review counts for a fracture model (fracture detection, Fusion AI). */
+export interface ReviewStats {
+  /** Finished scans with a fracture finding that could be reviewed. */
+  reviewable: number;
+  reviewed: number;
+  correct: number;
+  false_alarm: number;
+  missed: number;
+  wrong_place: number;
+  /** correct / reviewed; null with no reviews. */
+  agreement: number | null;
+  /** By the AI's answer: fracture at or above the review cut-off, below it, or no fracture. */
+  bands: Record<'higher' | 'lower' | 'no_fracture', { reviewed: number; correct: number }>;
+  type_checked: number;
+  type_correct: number;
 }
 
 /** Live numbers for one model, from every scan that ran it. */
@@ -118,6 +169,7 @@ export interface FractureStats extends ModelStatsBase {
   low_confidence_threshold: number;
   mean_confidence: number | null;
   confidence_bins: number[];
+  review: ReviewStats;
 }
 
 export interface BoneAgeStats extends ModelStatsBase {
@@ -138,6 +190,7 @@ export interface FusionStats extends ModelStatsBase {
   low_confidence_threshold: number;
   mean_confidence: number | null;
   confidence_bins: number[];
+  review: ReviewStats;
   /** Suggested fractures per type ("physeal", "metaphyseal", "shaft", or "not_typed"). */
   fracture_types: Record<string, number>;
 }
@@ -153,18 +206,25 @@ export class ApiError extends Error {
 }
 
 /**
- * Sends one GET request to the analysis server with the admin's token.
- * Result goes to: the `api` functions below, and from them to the calling page.
- * A non-200 answer is thrown as ApiError.
+ * Sends one request to the analysis server with the admin's token (GET unless a method is given;
+ * a body is sent as JSON). Result goes to: the `api` functions below, and from them to the
+ * calling page. A non-200 answer is thrown as ApiError.
  */
-async function request<T>(path: string): Promise<T> {
+async function request<T>(path: string, init?: { method: 'POST' | 'DELETE'; body?: unknown }): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new ApiError(401, 'Not signed in');
-  const res = await fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (init?.body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(path, {
+    method: init?.method ?? 'GET',
+    headers,
+    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new ApiError(res.status, body?.detail ?? `Request failed (${res.status})`);
+    const detail = typeof body?.detail === 'string' ? body.detail : null;
+    throw new ApiError(res.status, detail ?? `Request failed (${res.status})`);
   }
   return res.json() as Promise<T>;
 }
@@ -172,13 +232,14 @@ async function request<T>(path: string): Promise<T> {
 /**
  * One function per server route. Each returns its JSON to the page that called it:
  *   me -> App.tsx (admin check)      users -> Users.tsx      scans -> Scans.tsx
- *   modelStats -> AiModel.tsx        scan -> ScanDrawer.tsx
+ *   modelStats -> AiModel.tsx        scan, saveFeedback, clearFeedback -> ScanDrawer.tsx
  */
 export const api = {
   me: () => request<{ email: string; role: Role }>('/admin/api/me'),
   users: () => request<{ users: Account[] }>('/admin/api/users'),
-  scans: (params: { status?: string; userId?: string; model?: 'fracture' | 'bone_age' | 'fusion'; limit: number; offset: number }) => {
+  scans: (params: { status?: string; userId?: string; model?: 'fracture' | 'bone_age' | 'fusion'; review?: ReviewFilter; limit: number; offset: number }) => {
     const q = new URLSearchParams({ limit: String(params.limit), offset: String(params.offset) });
+    if (params.review) q.set('review', params.review);
     if (params.status) q.set('status', params.status);
     if (params.userId) q.set('user_id', params.userId);
     if (params.model) q.set('model', params.model);
@@ -186,6 +247,10 @@ export const api = {
   },
   modelStats: (model: 'fracture' | 'bone_age' | 'fusion') => request<ModelStats>(`/admin/api/models/${model}/stats`),
   scan: (id: string) => request<ScanDetail>(`/admin/api/scans/${encodeURIComponent(id)}`),
+  saveFeedback: (id: string, body: { verdict: Verdict; type_correct: boolean | null; note: string | null }) =>
+    request<{ feedback: Feedback }>(`/admin/api/scans/${encodeURIComponent(id)}/feedback`, { method: 'POST', body }),
+  clearFeedback: (id: string) =>
+    request<{ feedback: null }>(`/admin/api/scans/${encodeURIComponent(id)}/feedback`, { method: 'DELETE' }),
 };
 
 /** Months -> "7y 3m". Used wherever an age is shown (Scans, ScanDrawer, AiModel). */
